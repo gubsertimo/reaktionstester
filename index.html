@@ -1598,9 +1598,9 @@ function demoStart(){
  DEMO=true;verbZeigen(false);
  const mac=i=>'24:58:7C:A1:0'+i+':'+(16+i*7).toString(16).toUpperCase();
  DM={t0:Date.now(),sammelnBis:0,lfd:0,verlauf:[],liste:[],spiel:null,einst:{u:1,m:1,a:0,e:0,s:1,ziel:20,l:0,d:0,p:150,q:450,sp:['']},
-  pucks:[[mac(1),'Reaktion-1',3950,0,1,1,1,-40,1,'4F2A9C11',1,0,1],[mac(2),'Reaktion-2',3880,0,1,1,1,-48,0,'4F2A9C11',2,0,1],
-   [mac(3),'Reaktion-3',4010,0,1,1,1,-55,0,'4F2A9C11',3,0,0],[mac(4),'Reaktion-4',3720,0,1,1,1,-61,0,'4F2A9C11',4,0,0],
-   [mac(5),'Reaktion-5',3810,0,1,1,1,-70,0,'4F2A9C11',5,0,2],[mac(6),'Reaktion-6',3790,0,1,1,1,-72,0,'4F2A9C11',6,0,2]]};
+  pucks:[[mac(1),'Puck 1',3950,0,1,1,1,-40,1,'4F2A9C11',1,0,1],[mac(2),'Puck 2',3880,0,1,1,1,-48,0,'4F2A9C11',2,0,1],
+   [mac(3),'Puck 3',4010,0,1,1,1,-55,0,'4F2A9C11',3,0,0],[mac(4),'Puck 4',3720,0,1,1,1,-61,0,'4F2A9C11',4,0,0],
+   [mac(5),'Puck 5',3810,0,1,1,1,-70,0,'4F2A9C11',5,0,2],[mac(6),'Puck 6',3790,0,1,1,1,-72,0,'4F2A9C11',6,0,2]]};
  DM.gruppe=(parseInt(DM.pucks[0][0].replace(/:/g,'').slice(4),16)>>>0).toString(16).toUpperCase().padStart(8,'0');
  DM.sitzung=(((Math.random()*4294967295)|1)>>>0).toString(16).toUpperCase().padStart(8,'0');
  laden().then(()=>syncBald(500));
@@ -1671,7 +1671,7 @@ function demoAnfrage(url){
   if(pfad=='/api/zustand'){
    const rest=Math.max(0,DM.sammelnBis-Date.now());
    const s=demoSpiel();if(DM.spiel&&s.z==3&&Date.now()-DM.spiel.start>s.t+60000)DM.spiel=null;
-   const j={v:'V8.0',ich:DM.pucks[0][0],name:'Reaktion-1',build:'4F2A9C11',nrPrefix:'Reaktion-',gruppe:DM.gruppe,sammeln:rest,mtu:247,funk:[0,0],upd:[],
+   const j={v:'V8.0',ich:DM.pucks[0][0],name:'Puck 1',build:'4F2A9C11',nrPrefix:'Reaktion-',gruppe:DM.gruppe,sammeln:rest,mtu:247,funk:[0,0],upd:[],
     sitzung:DM.sitzung,vlfd:DM.lfd,geraete:DM.pucks,spiel:s,einst:DM.einst,auswahl:DM.pucks.filter(g=>g[12]==1).map(g=>g[0])};
    if(q.get('l')=='1')j.liste=DM.liste;
    return ok(JSON.stringify(j));
