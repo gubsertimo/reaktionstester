@@ -1,6 +1,7 @@
-// Projekt Reaktionstester V8: die Seite auch ohne Internet (Turnhalle ohne Empfang).
+// Projekt Reaktionstester V8.1: die Seite auch ohne Internet (Turnhalle ohne Empfang).
 // Zuerst aus dem Internet (dann ist sie immer neu), ohne Internet die gespeicherte Kopie.
-const SPEICHER = 'reaktion-v8';
+// Nur die eigenen Speicher ("reaktion-...") aufraeumen, falls noch andere Seiten auf derselben Adresse liegen.
+const SPEICHER = 'reaktion-v81-2';
 const DATEIEN = ['./', 'index.html', 'symbol.png', 'manifest.json'];
 
 self.addEventListener('install', e => {
@@ -8,7 +9,7 @@ self.addEventListener('install', e => {
 });
 
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(l => Promise.all(l.filter(k => k != SPEICHER).map(k => caches.delete(k))))
+  e.waitUntil(caches.keys().then(l => Promise.all(l.filter(k => k.startsWith('reaktion-') && k != SPEICHER).map(k => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 
