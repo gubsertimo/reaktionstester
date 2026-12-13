@@ -1,0 +1,1716 @@
+<!DOCTYPE html>
+<!--
+  Projekt Reaktionstester, Schul-Version V8 (Bluetooth und Gruppen)
+  Die Webseite liegt im Internet (https, sonst erlaubt der Browser kein Bluetooth) und spricht ueber
+  Bluetooth mit einem Puck. Android: Chrome. iPhone: App "Bluefy" (Safari kann kein Web Bluetooth).
+  Befehle wie bis V7 (/api/zustand, /api/start, ...), siehe Api.h und Ble.h der Firmware V8.
+  Neu: Gruppen (Pucks sammeln), Klassen, Resultate mit Note, Excel-Datei, Update ueber Bluetooth.
+  Uebungen als Baukasten (Lichter, Ende, Spieler, Pause, Licht aus, Ablenkfarben), eigene Uebungen
+  bleiben auf diesem Handy gespeichert. Klassenlisten aus Excel laden.
+  index.html?demo = ohne Puck ausprobieren (die Pucks sind nur gespielt).
+-->
+<html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Reaktion">
+<meta name="theme-color" content="#0d0f14">
+<link rel="apple-touch-icon" href="symbol.png">
+<link rel="icon" href="symbol.png">
+<link rel="manifest" href="manifest.json">
+<title>Reaktionstester</title>
+<style>
+:root{--bg:#0d0f14;--k:#171a22;--k2:#20242e;--li:#2b303c;--tx:#f1f3f7;--mu:#8e96a6;--ak:#4c8dff;--ak2:#16233d;--auf:#fff;
+--ok:#35d07f;--rot:#ff5a52;--safe:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html{background:var(--bg)}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+padding-bottom:calc(108px + var(--safe));-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+button{font:inherit;color:inherit;cursor:pointer}
+input,textarea{font:inherit}
+header{position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:space-between;gap:10px;
+padding:14px 16px;background:rgba(13,15,20,.88);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+h1{margin:0;font-size:22px;font-weight:800;letter-spacing:-.3px}
+h1 b{color:var(--ak)}
+.kopf{display:flex;align-items:center;gap:10px}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--rot);flex:none;transition:background .3s}
+.dot.on{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+.pille{background:var(--k2);border:0;border-radius:999px;padding:8px 14px;font-size:14px;font-weight:600}
+.rund{background:var(--k2);border:0;border-radius:50%;width:38px;height:38px;display:grid;place-items:center;padding:0}
+.rund svg{width:20px;height:20px}
+main,.breit{max-width:640px;margin:auto;padding:0 16px}
+h2{font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:1.2px;color:var(--mu);margin:22px 0 12px;
+display:flex;justify-content:space-between;align-items:center}
+.link{background:none;border:0;color:var(--ak);font-size:14px;font-weight:600;padding:4px 0;text-transform:none;letter-spacing:0}
+.links{display:flex;gap:16px}
+.hinweis{color:var(--mu);font-size:14px;margin:10px 0 0}
+#offline{background:var(--rot);color:#fff;text-align:center;font-size:14px;font-weight:600;padding:6px}
+
+/* Pucks */
+.pucks{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:14px 4px}
+.pucks.reihe{display:flex;flex-wrap:wrap;justify-content:center;gap:14px 10px}
+.puck{display:flex;flex-direction:column;align-items:center;gap:5px;background:none;border:0;padding:0;width:100%;min-width:0}
+.reihe .puck{width:76px}
+.ring{flex:none;width:62px;height:62px;border-radius:50%;border:4px solid var(--li);background:var(--k);display:grid;place-items:center;
+font-weight:800;font-size:21px;transition:border-color .15s,box-shadow .15s,background .15s,transform .1s}
+.puck:active .ring{transform:scale(.94)}
+.puck.sel .ring{border-color:var(--ak);color:var(--ak);box-shadow:0 0 0 4px var(--ak2),0 0 22px -2px var(--ak)}
+.puck .n{font-size:13px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.puck .s{font-size:11px;color:var(--mu);margin-top:-4px;font-variant-numeric:tabular-nums}
+.puck .warn{color:var(--rot)}
+.puck.aus{opacity:.35}
+.puck.ziel .ring{background:var(--ok);border-color:var(--ok);box-shadow:0 0 30px var(--ok)}
+.puck.falle .ring{background:var(--rot);border-color:var(--rot);box-shadow:0 0 30px var(--rot)}
+.puck.weiss .ring{background:#fff;border-color:#fff;box-shadow:0 0 30px #fff}
+.puck.bunt .ring{background:var(--f);border-color:var(--f);box-shadow:0 0 26px -4px var(--f)}
+.puck.zu .ring{color:var(--mu)}
+.puck.neu .ring{border-color:var(--ok);box-shadow:0 0 0 4px #123322,0 0 22px -2px var(--ok)}
+.leer{color:var(--mu);font-size:14px;padding:8px 0}
+
+/* Spiele */
+.spiele{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.spiel{background:var(--k);border:2px solid transparent;border-radius:18px;padding:13px 3px 10px;display:flex;flex-direction:column;
+align-items:center;gap:6px;color:var(--mu);font-weight:700;font-size:13px;line-height:1.15;text-align:center;transition:.15s;min-width:0}
+.spiel span{max-width:100%;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.spiel svg{width:32px;height:32px}
+.spiel.sel{border-color:var(--c);color:var(--tx);background:var(--k2)}
+.spiel.sel svg{color:var(--c);filter:drop-shadow(0 0 8px var(--c))}
+.opt,#opt{display:flex;flex-direction:column;gap:12px}
+.opt{margin-top:14px}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{background:var(--k);border:1.5px solid var(--li);border-radius:999px;padding:9px 16px;font-weight:600}
+.chip.sel{background:var(--ak);border-color:var(--ak);color:var(--auf)}
+.zeile{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--k);border-radius:14px;padding:12px 14px}
+.zeile small{display:block;color:var(--mu);font-size:13px}
+.schalter{width:50px;height:30px;border-radius:15px;background:var(--li);border:0;position:relative;flex:none;transition:background .15s;padding:0}
+.schalter::after{content:"";position:absolute;left:3px;top:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:transform .15s}
+.schalter.an{background:var(--ok)}
+.schalter.an::after{transform:translateX(20px)}
+.feld{width:100%;background:var(--k);border:1.5px solid var(--li);border-radius:14px;padding:12px 14px;color:var(--tx);outline:0;
+-webkit-user-select:text;user-select:text}
+.feld:focus{border-color:var(--ak)}
+textarea.feld{resize:vertical;min-height:180px}
+.namen{display:flex;gap:8px}
+.namen .klein{padding:0 16px;border-radius:14px;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#namen{display:flex;flex-direction:column;gap:8px}
+.spdot{width:14px;height:14px;border-radius:50%;flex:none;align-self:center}
+.zus{display:flex;justify-content:space-between;align-items:center;gap:10px;color:var(--mu);font-size:14px}
+.bz{display:flex;flex-direction:column;gap:8px;margin-top:6px}
+.bz>span{font-weight:700}
+.bz small{display:block;color:var(--mu);font-size:13px;font-weight:400}
+.tafel{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;width:min(560px,100%)}
+.tafel div{border:3px solid var(--f);border-radius:18px;padding:12px 8px;background:var(--k)}
+.tafel span{display:block;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--f)}
+.tafel b{display:block;font-size:clamp(40px,12vw,64px);line-height:1.05;font-variant-numeric:tabular-nums}
+.tafel small{color:var(--mu);font-size:13px}
+.tafel .sieg{background:var(--f);color:#111}
+.tafel .sieg span,.tafel .sieg small{color:#111}
+td i.spdot{display:inline-block;width:11px;height:11px;margin-right:8px;vertical-align:-1px}
+label.zweit{display:block;text-align:center}
+.link.gefahr{color:var(--rot)}
+#rekord{color:var(--mu);font-size:14px;min-height:20px;display:flex;justify-content:center;align-items:center;gap:6px 14px;flex-wrap:wrap}
+#rekord b{color:var(--tx)}
+.karte{background:var(--k);border-radius:16px;padding:6px 14px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+td,th{padding:10px 4px;border-bottom:1px solid var(--li);text-align:left}
+th{color:var(--mu);font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.8px}
+tr:last-child td{border-bottom:0}
+td.r,th.r{text-align:right}
+tr.erster td{color:var(--ak);font-weight:700}
+.ok{color:var(--ok)}.fehler{color:var(--rot)}.muted{color:var(--mu)}
+.note{font-weight:800}
+
+/* Starten */
+#leiste{position:fixed;left:0;right:0;bottom:0;z-index:4;padding:24px 16px calc(16px + var(--safe));
+background:linear-gradient(transparent,var(--bg) 34%)}
+.gross{display:block;width:100%;max-width:608px;margin:auto;padding:17px;border-radius:18px;border:0;background:var(--ak);color:var(--auf);
+font-size:18px;font-weight:800;box-shadow:0 10px 26px -10px var(--ak);transition:transform .1s}
+.gross:active{transform:scale(.98)}
+.gross:disabled{background:var(--k2);color:var(--mu);box-shadow:none}
+.zweit{flex:1;padding:15px;border-radius:16px;border:0;background:var(--k2);font-weight:700;font-size:16px;min-width:0;
+overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.zweit.haupt{background:var(--ak);color:var(--auf)}
+.zweit.gefahr{color:var(--rot)}
+.zweit:disabled{opacity:.45}
+
+/* Blaetter: laufendes Spiel, Einstellungen, Rangliste, ... */
+.blatt{position:fixed;inset:0;background:var(--bg);display:flex;flex-direction:column;visibility:hidden;opacity:0;
+transform:translateY(24px);transition:opacity .2s,transform .2s,visibility .2s;z-index:20;overflow:auto;-webkit-overflow-scrolling:touch}
+.blatt.offen{visibility:visible;opacity:1;transform:none}
+.blatt>.breit{margin:0 auto;width:100%;padding-bottom:calc(30px + var(--safe))}
+#arena{z-index:10;overflow:hidden}
+#kle,#pers{z-index:25}
+#bau{z-index:22}
+.akopf{display:flex;justify-content:space-between;align-items:center;padding:14px 16px}
+.breit>.akopf{padding:14px 0}
+.akopf b{font-size:20px;font-weight:800}
+.akopf small{display:block;color:var(--mu);font-size:14px}
+#buehne>*{flex:none}
+#buehne{flex:1;overflow:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;padding:10px 16px 20px;text-align:center}
+.riesig{font-size:clamp(72px,24vw,160px);font-weight:800;line-height:1;font-variant-numeric:tabular-nums;letter-spacing:-2px}
+.riesig small{font-size:.28em;font-weight:600;color:var(--mu);letter-spacing:0}
+.mittel{font-size:clamp(30px,9vw,52px);font-weight:800;line-height:1.1}
+.sieger{font-size:clamp(48px,15vw,96px);font-weight:800;line-height:1.05;color:var(--ok);word-break:break-word}
+.unter{color:var(--mu);font-size:17px}
+.marke{font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:2px;color:var(--ak)}
+.marke.rek{background:var(--ak);color:var(--auf);padding:7px 16px;border-radius:999px}
+.pop{animation:pop .32s}
+@keyframes pop{0%{transform:scale(.6);opacity:0}60%{transform:scale(1.07)}100%{transform:none;opacity:1}}
+.wackeln{animation:wackeln .4s}
+@keyframes wackeln{20%{transform:translateX(-12px)}40%{transform:translateX(11px)}60%{transform:translateX(-8px)}80%{transform:translateX(6px)}}
+.balken{width:min(420px,90%);height:8px;background:var(--k2);border-radius:4px;overflow:hidden}
+.balken i{display:block;height:100%;background:var(--ak);border-radius:4px;transition:width .2s}
+.werte{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:8px;width:min(480px,100%)}
+.werte div{background:var(--k);border-radius:14px;padding:10px 6px}
+.werte span{display:block;color:var(--mu);font-size:12px}
+.werte b{font-size:19px;font-variant-numeric:tabular-nums}
+.frage{width:min(380px,100%);border-radius:28px;padding:30px 16px;background:var(--f);color:var(--ft);box-shadow:0 0 60px -12px var(--f)}
+.frage span{display:block;font-size:16px;font-weight:600;opacity:.8}
+.frage b{display:block;font-size:clamp(44px,14vw,72px);font-weight:800;line-height:1.1;text-transform:uppercase}
+#afuss{display:flex;gap:10px;padding:10px 16px calc(16px + var(--safe));max-width:640px;width:100%;margin:auto}
+#afuss:empty{display:none}
+.diagramm{width:min(480px,100%);height:90px;display:flex;align-items:flex-end;gap:2px}
+.diagramm i{flex:1;min-width:2px;border-radius:3px 3px 0 0;background:var(--ok)}
+.diagramm i.f{background:var(--rot)}
+
+/* Rangliste, Resultate */
+.pille.an{background:var(--ak);color:var(--auf)}
+.gruppe{font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:1.2px;color:var(--mu);margin:20px 0 8px}
+td.nr{width:30px;color:var(--mu)}
+tr.erster td.nr{color:var(--ak)}
+td.k{width:1%;padding-left:10px;white-space:nowrap}
+.klein.weg{color:var(--rot);padding:6px 10px}
+tr.person{cursor:pointer}
+tr.versuch td{font-size:14px;color:var(--mu);padding:6px 4px 6px 14px}
+.vz{display:flex;align-items:center;gap:8px}
+.vz span{flex:1}
+.vz b{color:var(--tx);font-weight:600;margin-right:4px}
+.zwei2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.zwei2 label{font-size:13px;color:var(--mu);display:flex;flex-direction:column;gap:4px}
+.namenliste{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin-top:14px}
+.namenliste .chip{border-radius:12px;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* Einstellungen */
+details{background:var(--k);border-radius:16px;margin:10px 0;overflow:hidden}
+summary{list-style:none;padding:16px;font-weight:700;display:flex;justify-content:space-between;align-items:center;cursor:pointer}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"";width:9px;height:9px;border-right:2.5px solid var(--mu);border-bottom:2.5px solid var(--mu);transform:rotate(45deg);transition:transform .15s;margin-right:4px}
+details[open] summary::after{transform:rotate(225deg)}
+.innen{padding:0 16px 16px;display:flex;flex-direction:column;gap:12px}
+.innen p{margin:0}
+.zwei{display:flex;gap:8px}
+.zwei .zweit{padding:12px;font-size:15px}
+.innen .chip{background:var(--k2)}
+.innen .chip.sel{background:var(--ak)}
+.farben{display:flex;flex-wrap:wrap;gap:10px}
+.farbe{width:34px;height:34px;border-radius:50%;border:0;padding:0}
+.farbe.sel{box-shadow:0 0 0 3px var(--k),0 0 0 6px var(--tx)}
+input[type=range]{width:100%;accent-color:var(--ak);height:28px}
+.gz{display:flex;align-items:center;gap:8px;padding:10px 0;border-top:1px solid var(--li);flex-wrap:wrap}
+.gz:first-child{border-top:0}
+.gz div{flex:1;min-width:120px}
+.gz b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gz small{color:var(--mu);font-size:13px}
+.klein{background:var(--k2);border:0;border-radius:10px;padding:8px 12px;font-size:14px;font-weight:600;flex:none}
+.datei{display:block;padding:12px;border:1.5px dashed var(--mu);border-radius:12px;text-align:center;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.datei input{display:none}
+.fort{height:8px;background:var(--k2);border-radius:4px;overflow:hidden}
+.fort i{display:block;height:100%;width:0;background:var(--ak);transition:width .2s}
+#fuss{color:var(--mu);font-size:13px;text-align:center;padding:14px 0 calc(24px + var(--safe))}
+
+/* Verbinden */
+#verb{position:fixed;inset:0;z-index:35;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;
+gap:18px;padding:24px;text-align:center}
+#verb img{width:110px;height:110px;border-radius:26px}
+#verb .mittel{font-size:30px}
+#verb .gross{max-width:360px;margin:0}
+#verbText{color:var(--mu);font-size:15px;max-width:380px;min-height:22px}
+
+/* Dialog, Meldung */
+#dlg{position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:20px}
+#dlg>div{background:var(--k);border-radius:20px;padding:20px;width:min(360px,100%);display:flex;flex-direction:column;gap:14px}
+#dlg b{font-size:18px}
+#toast{position:fixed;left:50%;bottom:calc(112px + var(--safe));z-index:50;transform:translateX(-50%);background:var(--tx);color:var(--bg);
+padding:10px 16px;border-radius:12px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90%;text-align:center;font-size:14px;font-weight:600}
+#toast.zeigen{opacity:1}
+#konfetti{position:fixed;inset:0;z-index:45;pointer-events:none;width:100%;height:100%}
+</style></head><body>
+<header><h1>Reaktions<b>tester</b></h1>
+ <div class="kopf"><i class="dot" id="dot"></i>
+  <button class="rund" id="zahnrad" aria-label="Einstellungen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button></div></header>
+<div id="offline" hidden>Keine Verbindung zum Puck</div>
+<main>
+ <h2><span>Meine Pucks</span><span class="links"><button class="link" id="samAuf">Sammeln</button><button class="link" id="alle">Alle</button></span></h2>
+ <div class="pucks" id="pucks"></div>
+ <p class="hinweis" id="andere"></p>
+
+ <h2><span>Übung</span><button class="link" id="bauAuf">Anpassen</button></h2>
+ <div class="spiele" id="spiele"></div>
+ <div class="opt">
+  <div id="opt"></div>
+  <div id="namen"></div>
+  <div id="rekord"></div>
+ </div>
+</main>
+<div id="leiste"><button class="gross" id="start" disabled>Starten</button></div>
+
+<div id="arena" class="blatt">
+ <div class="akopf"><div><b id="aTitel"></b><small id="aSpieler"></small></div><button class="pille" id="aStopp">Abbrechen</button></div>
+ <div id="buehne"></div>
+ <div id="afuss"></div>
+</div>
+
+<div id="sam" class="blatt"><div class="breit">
+ <div class="akopf"><b>Pucks sammeln</b><button class="pille" id="samZu">Fertig</button></div>
+ <div style="text-align:center;display:flex;flex-direction:column;gap:10px;margin:18px 0 26px">
+  <div class="mittel">Berühre deine Pucks</div>
+  <div class="unter">Jeder freie Puck, den du jetzt berührst, gehört zu dir. Er blinkt zweimal grün.</div>
+  <div class="unter" id="samZeit"></div>
+ </div>
+ <div class="pucks reihe" id="samPucks"></div>
+ <p class="hinweis" id="samAndere" style="text-align:center"></p>
+</div></div>
+
+<div id="rang" class="blatt"><div class="breit">
+ <div class="akopf"><b>Rangliste</b><div class="kopf"><button class="pille" id="rangBearb">Bearbeiten</button><button class="pille" id="rangZu">Fertig</button></div></div>
+ <div class="chips" id="rangReiter"></div>
+ <div id="rangListe"></div>
+ <button class="zweit gefahr" id="rangAlles" style="width:100%;margin:22px 0 30px" hidden>Ganze Rangliste löschen</button>
+</div></div>
+
+<div id="res" class="blatt"><div class="breit">
+ <div class="akopf"><b>Resultate</b><button class="pille" id="resZu">Fertig</button></div>
+ <div class="chips" id="resKl"></div>
+ <div class="chips" id="resUe" style="margin-top:10px"></div>
+ <details id="resNote"><summary id="resNoteTitel">Note berechnen</summary><div class="innen">
+  <div class="zwei2"><label><span>Note 6 bei <span class="e"></span></span><input class="feld" id="n6" inputmode="decimal"></label>
+   <label><span>Note 4 bei <span class="e"></span></span><input class="feld" id="n4" inputmode="decimal"></label></div>
+  <div class="chips" id="nRund"></div>
+  <div class="chips" id="nArt"></div>
+  <p class="hinweis">Die Note liegt auf einer geraden Linie durch diese zwei Punkte, höchstens 6, mindestens 1.</p>
+ </div></details>
+ <div class="karte" style="margin-top:12px"><table id="resTab"></table></div>
+ <div class="zwei" style="margin:16px 0 8px"><button class="zweit" id="resHolen">Vom Puck holen</button><button class="zweit haupt" id="resExcel">Excel herunterladen</button></div>
+ <div class="links" style="justify-content:space-between"><button class="link" id="resKlassen">Klassen bearbeiten</button><button class="link gefahr" id="resWeg">Resultate löschen</button></div>
+</div></div>
+
+<div id="pers" class="blatt"><div class="breit">
+ <div class="akopf"><div><b>Wer ist dran?</b><small id="persUnter"></small></div><button class="pille" id="persZu">Fertig</button></div>
+ <div class="chips" id="persKl"></div>
+ <div class="namenliste" id="persNamen"></div>
+ <div class="zeile" style="margin-top:18px"><span>Danach die nächste Person<small>Nach dem Spiel kommt der nächste Name auf der Liste</small></span><button class="schalter" id="persWeiter"></button></div>
+ <button class="link" id="persKlassen" style="margin-top:12px">Klassen bearbeiten</button>
+</div></div>
+
+<div id="kle" class="blatt"><div class="breit">
+ <div class="akopf"><b>Klassen</b><button class="pille" id="kleZu">Fertig</button></div>
+ <div id="kleListe"></div>
+ <div id="kleOben">
+  <button class="zweit haupt" id="kleNeu" style="width:100%;margin-top:12px">Neue Klasse</button>
+  <div class="zwei" style="margin-top:10px"><label class="zweit">Excel-Datei laden<input type="file" id="kleDatei" accept=".xlsx,.csv,.txt" hidden></label><button class="zweit" id="kleVorlage">Vorlage</button></div>
+  <p class="hinweis">Excel-Datei mit den Spalten Klasse, Vorname und Nachname (oder nur Name). Ohne Spalte Klasse gilt der Name des Tabellenblatts als Klasse.</p>
+ </div>
+ <div id="kleForm" hidden style="display:flex;flex-direction:column;gap:12px;margin-top:12px">
+  <input class="feld" id="kleName" maxlength="20" placeholder="Name der Klasse, z. B. 3a">
+  <textarea class="feld" id="kleNamen" placeholder="Ein Name pro Zeile. Eine Spalte aus Excel kopieren und hier einfügen geht auch."></textarea>
+  <div class="zwei"><button class="zweit gefahr" id="kleWeg">Löschen</button><button class="zweit" id="kleAbbr">Abbrechen</button><button class="zweit haupt" id="kleOk">Speichern</button></div>
+ </div>
+</div></div>
+
+<div id="bau" class="blatt"><div class="breit">
+ <div class="akopf"><div><b>Anpassen</b><small id="bauUnter"></small></div><button class="pille" id="bauZu">Fertig</button></div>
+ <div id="bauInhalt" class="opt" style="margin-top:0"></div>
+ <div class="zwei" style="margin-top:24px" id="bauKnoepfe"></div>
+</div></div>
+
+<div id="einst" class="blatt"><div class="breit">
+ <div class="akopf"><b>Einstellungen</b><button class="pille" id="einstZu">Fertig</button></div>
+
+ <details open><summary>Licht</summary><div class="innen">
+  <div class="chips" id="lichtFuer"></div>
+  <div class="chips" id="fxs"></div>
+  <div class="farben" id="farben"></div>
+  <div><span class="muted" style="font-size:14px">Helligkeit</span><input type="range" id="hell" min="10" max="100" value="100"></div>
+  <div class="zwei"><button class="zweit" id="lichtNormal">Normal</button><button class="zweit" id="lichtAus">Dunkel</button></div>
+ </div></details>
+
+ <details open><summary>Meine Pucks</summary><div class="innen">
+  <div id="gListe"></div>
+  <div class="zwei"><button class="zweit" id="gSammeln">Pucks sammeln</button><button class="zweit gefahr" id="gAufloesen">Alle freigeben</button></div>
+ </div></details>
+
+ <details><summary>Klassen und Resultate</summary><div class="innen">
+  <p class="hinweis" style="margin:0">Die Klassen, Resultate und eigenen Übungen sind nur auf diesem Handy gespeichert. Am besten nach jeder Lektion die Excel-Datei herunterladen.</p>
+  <div class="zwei"><button class="zweit" id="eKlassen">Klassen</button><button class="zweit haupt" id="eResultate">Resultate</button></div>
+  <button class="zweit" id="eExcel">Excel mit allen Resultaten</button>
+  <button class="zweit gefahr" id="vWeg">Verlauf auf den Pucks löschen</button>
+  <p class="hinweis" style="margin:0">Löscht die gespeicherten Spiele auf deinen eingeschalteten Pucks. Die Resultate auf diesem Handy und die Rangliste bleiben.</p>
+ </div></details>
+
+ <details><summary>Firmware-Update</summary><div class="innen">
+  <p class="hinweis" id="fwIch" style="margin:0"></p>
+  <p id="fwNeu" hidden></p>
+  <button class="zweit haupt" id="fwInternet" hidden>Neue Firmware aufspielen</button>
+  <label class="datei"><input type="file" id="fwDatei" accept=".bin"><span id="fwName">Oder eine Datei wählen ...</span></label>
+  <button class="zweit" id="fwLaden" disabled>Datei hochladen</button>
+  <div class="fort" id="fwBalken" hidden><i id="fwFort"></i></div>
+  <p class="hinweis" id="fwStatus"></p>
+  <div id="fwListe"></div>
+  <button class="zweit" id="fwAlle" disabled>Alle anderen aktualisieren</button>
+ </div></details>
+
+ <details><summary>Als App aufs Handy</summary><div class="innen">
+  <p><b>Android</b> (Chrome): drei Punkte oben rechts, dann „Zum Startbildschirm hinzufügen“.</p>
+  <p><b>iPhone</b>: Safari kann kein Bluetooth für Webseiten. Die Gratis-App „Bluefy“ aus dem App Store laden, diese Seite darin öffnen und als Lesezeichen speichern.</p>
+ </div></details>
+
+ <div class="zeile" style="margin:10px 0"><span>Töne</span><button class="schalter" id="tonKnopf"></button></div>
+ <button class="zweit" id="trennen" style="width:100%">Anderen Puck verbinden</button>
+ <div id="fuss"></div>
+</div></div>
+
+<div id="verb">
+ <img src="symbol.png" alt="">
+ <div class="mittel">Reaktionstester</div>
+ <button class="gross" id="verbKnopf">Mit Puck verbinden</button>
+ <div id="verbText"></div>
+ <p class="hinweis" id="verbHilfe">Puck einschalten und in die Nähe halten. Android: Chrome. iPhone: App „Bluefy“.</p>
+ <button class="link" id="verbDemo">Ohne Puck ausprobieren</button>
+</div>
+
+<div id="dlg" hidden><div><b id="dlgTitel"></b><span class="muted" id="dlgText"></span><input class="feld" id="dlgFeld" maxlength="40">
+ <div class="zwei"><button class="zweit" id="dlgNein">Abbrechen</button><button class="zweit haupt" id="dlgJa">OK</button></div></div></div>
+<canvas id="konfetti"></canvas>
+<div id="toast"></div>
+
+<script>
+// ---------- Grundlagen ----------
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// Nur neu zeichnen, wenn sich etwas geaendert hat (sonst flackert es und Knoepfe verlieren den Druck)
+function setze(el,h){if(el._h===h)return false;el._h=h;el.innerHTML=h;return true;}
+const svg=p=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
+// Die Uebungen sind ein Baukasten (siehe Spiel.h der Firmware):
+//   m: 1 Uebung, 4 Stoppuhr. a: Lichter (0 zufaellig, 1 alle auf einmal, 2 der Reihe nach, 3 Heimbasis).
+//   e: Ende (0 nach Treffern bzw. Runden, 1 nach Zeit). z: Treffer, Runden oder Sekunden.
+//   l: Licht geht aus nach (Stufe in LEUCHT, 0 = nie). d: Ablenkfarben (0 bis 3). s: Spieler (1 bis 4).
+//   p, q: Pause zwischen den Lichtern von, bis (ms). u: Nummer der Uebung (1 bis 8 Vorlagen, ab 100 eigene)
+const LEUCHT=[0,500,750,1000,1500,2000,3000,5000];
+const SPF=['#35d07f','#2f6bff','#ffb000','#ff2d95'];   // Farben der Spieler (im Puck: gruen, blau, gelb, pink)
+const SPN=['Grün','Blau','Gelb','Pink'];
+const PAUSEN=[[0,0,'Keine'],[150,450,'Kurz'],[500,1500,'Mittel'],[1000,3000,'Lang']];
+const LICHTER=['Zufällig','Alle auf einmal','Der Reihe nach','Heimbasis'];
+// Farben der Pucks (Firmware) fuer die Anzeige hier
+const PFARBE={0x00FF00:'#35d07f',0x0050FF:'#2f6bff',0xFFB000:'#ffb000',0xFF00A0:'#ff2d95',0xFF0000:'#ff3b30',0xFFFFFF:'#ffffff'};
+const pfarbe=n=>PFARBE[n]||'#'+n.toString(16).padStart(6,'0');
+const ICON={
+ blitz:svg('<path d="M13 2 4 14h7l-1 8 9-12h-7z" fill="currentColor"/>'),
+ alle:svg('<circle cx="7" cy="7" r="3" fill="currentColor"/><circle cx="17" cy="7" r="3" fill="currentColor"/><circle cx="7" cy="17" r="3" fill="currentColor"/><circle cx="17" cy="17" r="3" fill="currentColor"/>'),
+ farbe:svg('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/>'),
+ haus:svg('<path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h13V10"/><path d="M10 20v-5h4v5"/>'),
+ weg:svg('<circle cx="5" cy="18" r="2.2"/><circle cx="19" cy="6" r="2.2"/><path d="M7.2 18H14a3 3 0 0 0 0-6h-4a3 3 0 0 1 0-6h6.8"/>'),
+ sand:svg('<path d="M6 3h12M6 21h12M7 3c0 5 5 6 5 9s-5 4-5 9M17 3c0 5-5 6-5 9s5 4 5 9"/>'),
+ zwei:svg('<circle cx="8" cy="7" r="3"/><circle cx="16" cy="7" r="3"/><path d="M3 20c0-4 2.2-7 5-7s5 3 5 7M11 20c0-4 2.2-7 5-7s5 3 5 7"/>'),
+ uhr:svg('<circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4l2.5 2M9.5 2.5h5M12 2.5V6"/>'),
+ stern:svg('<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9z"/>')};
+// Vorlagen. zn = die Zahl steht im Namen (mit anderer Zahl passt der Name nicht mehr)
+const VOR=[
+ {u:1,n:'Reaktion',c:'#35d07f',i:ICON.blitz,m:1,a:0,e:0,z:20,l:0,d:0,s:1,p:150,q:450,t:'Ein Puck nach dem anderen leuchtet grün: so schnell wie möglich berühren.'},
+ {u:2,n:'Alle auf einmal',c:'#4c8dff',i:ICON.alle,m:1,a:1,e:0,z:10,l:0,d:0,s:1,p:500,q:1500,t:'Alle Pucks leuchten gleichzeitig. Alle berühren, so schnell es geht.'},
+ {u:3,n:'Farbe suchen',c:'#ff2d95',i:ICON.farbe,m:1,a:0,e:0,z:20,l:0,d:2,s:1,p:500,q:1500,t:'Nur Grün berühren! Die anderen Farben nicht.'},
+ {u:4,n:'Heimbasis',c:'#c9d1e0',i:ICON.haus,m:1,a:3,e:0,z:20,l:0,d:0,s:1,p:0,q:0,t:'Immer abwechselnd: der weisse Puck (Basis, der erste ausgewählte) und ein grüner.'},
+ {u:5,n:'Parcours',c:'#22e0d0',i:ICON.weg,m:1,a:2,e:0,z:20,l:0,d:0,s:1,p:0,q:0,t:'Die Pucks leuchten der Reihe nach, so wie du sie ausgewählt hast.'},
+ {u:6,n:'30 Sekunden',c:'#ffd60a',i:ICON.sand,zn:1,m:1,a:0,e:1,z:30,l:0,d:0,s:1,p:150,q:450,t:'So viele Treffer wie möglich in 30 Sekunden.'},
+ {u:7,n:'Duell',c:'#b07cff',i:ICON.zwei,m:1,a:0,e:1,z:30,l:0,d:0,s:2,p:150,q:450,t:'Jeder Spieler hat seine Farbe. Wer hat am Schluss mehr Treffer?'},
+ {u:8,n:'Stoppuhr',c:'#ff9a3c',i:ICON.uhr,m:4,a:0,e:0,z:20,l:0,d:0,s:1,p:150,q:450,t:''}];
+const FELDER=['m','a','e','z','l','d','s','p','q'];
+let EIG=jsonGemerkt('rtUebungen',[]);   // eigene Uebungen: [{u, n, m, a, e, z, l, d, s, p, q}]
+function eigSpeichern(){merken('rtUebungen',JSON.stringify(EIG));}
+function alleUebungen(){return VOR.concat(EIG.map(x=>Object.assign({c:'#7fb2ff',i:ICON.stern,eigen:1,t:''},x)));}
+function uebungVon(u){return alleUebungen().find(x=>x.u==u);}
+const gleichEinst=(a,b)=>a.m==4||b.m==4?a.m==b.m:FELDER.every(k=>a[k]==b[k]);
+// Wie die Firmware: was nicht zusammenpasst, wird angepasst
+function pruefe(c){
+ if(c.a!=0)c.s=1;
+ if(c.s>1||c.a==1)c.d=0;
+ c.z=c.e==1?Math.max(5,Math.min(600,c.z)):Math.max(1,Math.min(200,c.z));
+ return c;
+}
+// So steht die Einstellung in der Rangliste und im Verlauf (siehe Spiel.h): Modus 1 = Ende nach
+// Treffern (ms, kleiner ist besser), 3 = Ende nach Zeit (Treffer, mehr ist besser), 4 = Stoppuhr
+const variante=c=>c.m==4?0:((c.a&3)<<1)|((c.d&3)<<3)|((c.l&7)<<5);
+const kennM=c=>c.m==4?4:c.e==1?3:1;
+const kennP=c=>c.m==4?0:c.z;
+const kennung=c=>kennM(c)+'_'+kennP(c)+'_'+variante(c);
+function einstVon(m,p,f,s){
+ if(m==4)return {m:4};
+ return {m:1,e:m==3?1:0,z:p,a:(f>>1)&3,d:(f>>3)&3,l:(f>>5)&7,s:s||1,alt:f&1};
+}
+const sekText=v=>v<60?v+' s':v%60?Math.floor(v/60)+':'+zwei(v%60)+' min':v/60+' min';
+function zielText(c){return c.e==1?sekText(c.z):c.z+(c.a==1?' Runden':' Treffer');}
+function pauseName(c){const i=PAUSEN.findIndex(x=>x[0]==c.p&&x[1]==c.q);return i>=0?PAUSEN[i][2]:(c.p/1000+'–'+c.q/1000+' s').replace(/\./g,',');}
+const lText=l=>String(LEUCHT[l]/1000).replace('.',',')+' s';
+// Name einer Einstellung: die passende Uebung (u zuerst), sonst aus den Einstellungen zusammengesetzt
+function uebungName(c,u){
+ if(c.m==4)return 'Stoppuhr';
+ if(c.alt)return `Reaktion ${c.z} Ziele mit Fallen`;
+ const L=alleUebungen().filter(x=>x.m==1&&x.a==c.a&&x.e==c.e&&x.l==c.l&&x.d==c.d&&(x.s>1)==(c.s>1));
+ const genau=L.filter(x=>x.z==c.z),sonst=L.filter(x=>!x.zn);
+ const g=genau.find(x=>x.u==u)||genau.find(x=>x.eigen)||genau[0]||sonst.find(x=>x.u==u)||sonst.find(x=>!x.eigen)||sonst[0];
+ if(g)return g.n+(g.z!=c.z?' · '+zielText(c):'')+(c.s>1&&g.s!=c.s?' · '+c.s+' Spieler':'');
+ let t=LICHTER[c.a]+' · '+zielText(c);
+ if(c.d)t+=` · ${c.d} Ablenkfarbe${c.d>1?'n':''}`;
+ if(c.l)t+=' · Licht '+lText(c.l);
+ if(c.s>1)t+=` · ${c.s} Spieler`;
+ return t;
+}
+// D = letzter Zustand vom Puck, cfg = Einstellungen auf dieser Seite, sel = ausgewaehlte Pucks (Reihenfolge zaehlt).
+let D=null,cfg=null,sel=null,arenaZu=true,empf=0,einstOffen=false,rangOffen=false,samOffen=false,resOffen=false,bauOffen=false;
+function cfgSpeichern(){merken('rtCfg',JSON.stringify(cfg));}
+function waehle(u){const g=uebungVon(u);if(!g)return;FELDER.forEach(k=>cfg[k]=g[k]);cfg.u=g.u;cfgSpeichern();}
+
+function zeitT(ms){const c=Math.round(ms/10);return c<6000?[(c/100).toFixed(2),'s']:[Math.floor(c/6000)+':'+(c%6000/100).toFixed(2).padStart(5,'0'),'min'];}
+function sek(ms){return zeitT(ms).join(' ');}
+function wertText(m,w){return m==1?w+' ms':m==3?w+' Treffer':sek(w);}
+function akkuProz(mv){return Math.max(0,Math.min(100,Math.round((mv-3300)/9)));}
+function toast(t){const e=$('toast');e.textContent=t;e.classList.add('zeigen');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('zeigen'),3200);}
+const zeig=x=>toast(x.message);
+function geraet(mac){return D&&D.geraete.find(x=>x[0]==mac);}
+function nameVon(mac){const g=geraet(mac);return g?g[1]:mac.slice(-5);}
+// D.geraete: [mac, name, akkuMv, usb, sensorOk, online, frei, rssi, ich, build, nummer, nummerFest, gruppe]
+// gruppe: 0 = frei, 1 = meine Gruppe, 2 = andere Gruppe
+const meine=g=>g[12]==1;
+function waehlbar(g){return g[5]&&g[6]&&meine(g);}   // online, in keinem fremden Spiel, in meiner Gruppe
+function laeuft(){return D&&(D.spiel.z==1||D.spiel.z==2);}
+function weiter(){return Math.min(300,performance.now()-empf);}
+function merken(k,v){try{localStorage.setItem(k,v);}catch(e){toast('Speicher voll: bitte Resultate herunterladen und alte löschen');}}
+function gemerkt(k){try{return localStorage.getItem(k);}catch(e){return null;}}
+function jsonGemerkt(k,s){try{return JSON.parse(gemerkt(k))||s;}catch(e){return s;}}
+const warten=ms=>new Promise(r=>setTimeout(r,ms));
+const zwei=x=>String(x).padStart(2,'0');
+// Namen auf dem Puck: hoechstens 15 Byte (UTF-8), siehe Spiel.h
+function kurz(n){const e=new TextEncoder();let s='';for(const c of String(n||'').trim()){if(e.encode(s+c).length>15)break;s+=c;}return s;}
+
+// ---------- Bluetooth (siehe Ble.h der Firmware) ----------
+const DIENST='6e8a0001-52a1-4b8e-9c3a-7265616b7431',ANFRAGE='6e8a0002-52a1-4b8e-9c3a-7265616b7431',
+ ANTWORT='6e8a0003-52a1-4b8e-9c3a-7265616b7431',DATEN='6e8a0004-52a1-4b8e-9c3a-7265616b7431';
+let DEMO=/[?&]demo/.test(location.search);
+const BT={g:null,anf:null,ant:null,dat:null,ok:false,weg:false};
+let offen={},naechsteId=0,kette=Promise.resolve(),UP=null;
+// Web Bluetooth kann nur eine Sache gleichzeitig: alle Schreibzugriffe hintereinander
+function schreiben(ch,daten,ohneAntwort){
+ const f=()=>ohneAntwort&&ch.writeValueWithoutResponse?ch.writeValueWithoutResponse(daten):
+  ch.writeValueWithResponse?ch.writeValueWithResponse(daten):ch.writeValue(daten);
+ const p=kette.then(f,f);kette=p.catch(()=>{});return p;
+}
+// Antwort in Teilen: [Nummer][Teil, Bit 7 = letzter][...]. Erster Teil: Status (2 Byte), dann der Inhalt
+function empfangen(ev){
+ const dv=ev.target.value,v=new Uint8Array(dv.buffer,dv.byteOffset,dv.byteLength);if(v.length<2)return;
+ const id=v[0],nr=v[1]&127,letzter=v[1]&128;
+ if(id==0xFE){if(UP&&v.length>=7){UP.best=(v[2]|v[3]<<8|v[4]<<16|v[5]<<24)>>>0;UP.zustand=v[6];UP.fehler=new TextDecoder().decode(v.subarray(7));}return;}
+ const o=offen[id];if(!o)return;
+ if(nr!=(o.n&127))o.kaputt=true;
+ o.n++;o.teile.push(v.slice(2));
+ if(!letzter)return;
+ delete offen[id];clearTimeout(o.t);
+ if(o.kaputt){o.rej(new Error('Antwort unvollständig'));return;}
+ const b=new Uint8Array(o.teile.reduce((a,x)=>a+x.length,0));let p=0;o.teile.forEach(x=>{b.set(x,p);p+=x.length;});
+ o.res({status:b[0]|b[1]<<8,body:b.subarray(2)});
+}
+async function anfrage(m,url,ms){
+ if(DEMO)return demoAnfrage(url);
+ if(!BT.ok)throw new Error('Nicht verbunden');
+ const id=naechsteId=(naechsteId+1)%250,t=new TextEncoder().encode(m+' '+url);
+ const p=new Promise((res,rej)=>{offen[id]={teile:[],n:0,res,rej,t:setTimeout(()=>{delete offen[id];rej(new Error('Keine Antwort vom Puck'));},ms||5000)};});
+ p.catch(()=>{});
+ try{
+  for(let i=0,nr=0;i<t.length;i+=180,nr++){
+   const s=t.subarray(i,i+180),b=new Uint8Array(s.length+2);b[0]=id;b[1]=(nr&127)|(i+180>=t.length?128:0);b.set(s,2);
+   await schreiben(BT.anf,b);
+  }
+ }catch(x){const o=offen[id];if(o){clearTimeout(o.t);delete offen[id];}throw new Error('Senden ging nicht: '+x.message);}
+ return p;
+}
+const text=r=>new TextDecoder().decode(r.body);
+// Meldungen der Firmware sind ohne Umlaute geschrieben: die bekannten Woerter ersetzen
+const UML={auswaehlen:'auswählen',Waehrend:'Während',waehrend:'während',moeglich:'möglich',gehoert:'gehört',laeuft:'läuft',
+ fuer:'für',Fuer:'Für',ueber:'über',Ueber:'Über',zurueck:'zurück',Groesse:'Grösse',groesse:'grösse',ungueltig:'ungültig',
+ Ungueltig:'Ungültig',koennen:'können',pruefen:'prüfen',Pruefsumme:'Prüfsumme'};
+const umlaute=t=>t.replace(/[A-Za-z]+/g,w=>UML[w]||w);
+async function post(url){const r=await anfrage('POST',url);const t=text(r);if(r.status!=200)throw new Error(umlaute(t));return t;}
+
+function verbZeigen(an){$('verb').hidden=!an;}
+function verbStatus(t){$('verbText').textContent=t;}
+async function verbindenMit(g){
+ BT.g=g;BT.weg=false;
+ if(!g._hoert){g.addEventListener('gattserverdisconnected',getrennt);g._hoert=true;}
+ const s=await g.gatt.connect(),d=await s.getPrimaryService(DIENST);
+ BT.anf=await d.getCharacteristic(ANFRAGE);BT.ant=await d.getCharacteristic(ANTWORT);BT.dat=await d.getCharacteristic(DATEN);
+ BT.ant.addEventListener('characteristicvaluechanged',empfangen);
+ await BT.ant.startNotifications();
+ BT.ok=true;merken('rtPuck',g.id);verbZeigen(false);$('offline').hidden=true;verbStatus('');
+ laden().then(()=>syncBald(500));
+}
+async function verbinden(){
+ if(!navigator.bluetooth){verbStatus('Dieser Browser kann kein Bluetooth. Android: Chrome nehmen. iPhone: die App „Bluefy“ nehmen.');return;}
+ try{
+  verbStatus('Puck wählen ...');
+  const g=await navigator.bluetooth.requestDevice({filters:[{services:[DIENST]}]});
+  verbStatus('Verbinde mit '+(g.name||'dem Puck')+' ...');
+  await verbindenMit(g);
+ }catch(x){verbStatus(x.name=='NotFoundError'?'Kein Puck gewählt.':'Verbinden ging nicht: '+x.message);}
+}
+function getrennt(){
+ BT.ok=false;
+ Object.values(offen).forEach(o=>{clearTimeout(o.t);o.rej(new Error('Verbindung getrennt'));});offen={};
+ $('dot').classList.remove('on');
+ if(BT.weg)return;
+ $('offline').textContent=UP?'Der Puck startet neu ...':'Verbindung weg, verbinde neu ...';$('offline').hidden=false;
+ wiederVerbinden();
+}
+// Bleibt die Seite offen, verbindet sie sich von selbst wieder (z.B. Puck kurz weg oder neu gestartet)
+async function wiederVerbinden(){
+ const start=Date.now();
+ while(!BT.ok&&BT.g&&!BT.weg){
+  try{await verbindenMit(BT.g);return;}catch(x){}
+  if(Date.now()-start>15000&&$('verb').hidden){verbStatus('Der Puck antwortet nicht. Ist er eingeschaltet?');verbZeigen(true);}
+  await warten(2000);
+ }
+}
+// Beim Oeffnen: mit dem Puck vom letzten Mal verbinden, wenn der Browser das kann (Chrome)
+async function automatisch(){
+ verbZeigen(true);
+ if(DEMO){demoStart();return;}
+ if(!navigator.bluetooth){verbStatus('Dieser Browser kann kein Bluetooth. Android: Chrome nehmen. iPhone: die App „Bluefy“ nehmen.');return;}
+ if(!navigator.bluetooth.getDevices)return;
+ try{
+  const l=await navigator.bluetooth.getDevices(),g=l.find(x=>x.id==gemerkt('rtPuck'));
+  if(!g)return;
+  verbStatus('Suche '+(g.name||'den Puck vom letzten Mal')+' ...');
+  if(g.watchAdvertisements){
+   const ac=new AbortController();
+   g.addEventListener('advertisementreceived',()=>{ac.abort();verbindenMit(g).catch(()=>verbStatus(''));},{once:true});
+   await g.watchAdvertisements({signal:ac.signal});
+   setTimeout(()=>{ac.abort();if(!BT.ok)verbStatus('');},12000);
+  }else await verbindenMit(g);
+ }catch(x){verbStatus('');}
+}
+$('verbKnopf').onclick=verbinden;
+$('verbDemo').onclick=()=>{DEMO=true;demoStart();};
+$('trennen').onclick=async()=>{
+ if(DEMO){location.href=location.pathname;return;}
+ BT.weg=true;BT.ok=false;try{BT.g&&BT.g.gatt.disconnect();}catch(e){}
+ einstZeigen(false);D=null;verbStatus('');verbZeigen(true);
+};
+
+// ---------- Toene und Konfetti ----------
+let AC=null,tonAn=gemerkt('rtTon')!='0';
+function ton(f,d,typ,v,wann){
+ if(!tonAn)return;
+ try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();if(AC.state=='suspended')AC.resume();
+  const o=AC.createOscillator(),g=AC.createGain(),t=AC.currentTime+(wann||0);
+  o.type=typ||'sine';o.frequency.value=f;g.gain.setValueAtTime(.0001,t);g.gain.linearRampToValueAtTime(v||.15,t+.01);
+  g.gain.exponentialRampToValueAtTime(.0001,t+d);o.connect(g);g.connect(AC.destination);o.start(t);o.stop(t+d+.03);}catch(e){}
+}
+const T={tick:()=>ton(520,.13),los:()=>ton(1040,.35),gut:()=>{ton(660,.1);ton(990,.2,'sine',.15,.08);},
+ schlecht:()=>ton(150,.3,'sawtooth',.1),fertig:()=>[523,659,784].forEach((f,i)=>ton(f,.28,'triangle',.14,i*.1)),
+ rekord:()=>[523,659,784,1047,1319].forEach((f,i)=>ton(f,.32,'triangle',.16,i*.11)),
+ buzzer:()=>{ton(880,.12,'square',.08);ton(1175,.3,'square',.08,.12);}};
+function brumm(ms){try{if(navigator.vibrate)navigator.vibrate(ms);}catch(e){}}
+document.addEventListener('pointerdown',()=>ton(440,.02,'sine',.0002),{once:true});
+function konfetti(){
+ const c=$('konfetti'),x=c.getContext('2d'),w=c.width=innerWidth,h=c.height=innerHeight,start=performance.now();
+ const F=['#4c8dff','#35d07f','#ffd60a','#ff2d95','#b07cff','#ff9a3c'];
+ const p=Array.from({length:130},()=>({x:w/2+(Math.random()-.5)*w*.3,y:h*.35,vx:(Math.random()-.5)*14,vy:-Math.random()*13-4,
+  g:4+Math.random()*5,d:Math.random()*6,f:F[Math.floor(Math.random()*F.length)]}));
+ (function bild(t){const a=(t-start)/2800;x.clearRect(0,0,w,h);if(a>=1)return;
+  p.forEach(k=>{k.vy+=.32;k.vx*=.99;k.x+=k.vx;k.y+=k.vy;k.d+=.2;x.globalAlpha=1-a*a;x.fillStyle=k.f;
+   x.save();x.translate(k.x,k.y);x.rotate(k.d);x.fillRect(-k.g/2,-k.g/2,k.g,k.g*1.6);x.restore();});
+  requestAnimationFrame(bild);})(start);
+}
+
+// ---------- Dialog ----------
+function frage(titel,text,eingabe){
+ return new Promise(fertig=>{
+  $('dlgTitel').textContent=titel;$('dlgText').textContent=text||'';$('dlgText').hidden=!text;
+  const f=$('dlgFeld');f.hidden=eingabe===undefined;f.value=eingabe||'';$('dlg').hidden=false;
+  if(!f.hidden)setTimeout(()=>{f.focus();f.select();},50);
+  const zu=w=>{$('dlg').hidden=true;fertig(w);};
+  $('dlgNein').onclick=()=>zu(null);$('dlgJa').onclick=()=>zu(f.hidden?true:f.value.trim());
+  f.onkeydown=e=>{if(e.key=='Enter')$('dlgJa').onclick();};
+ });
+}
+function blatt(id,an){$(id).classList.toggle('offen',an);}
+
+// ---------- Pucks (nur die eigene Gruppe) ----------
+function zeichnePucks(){
+ const h=D.geraete.filter(meine).map(g=>{
+  const i=sel.indexOf(g[0]);
+  const s=!g[5]?'offline':!g[6]?'spielt woanders':!g[4]?'<span class="warn">Sensor</span>':
+   !g[3]&&akkuProz(g[2])<20?`<span class="warn">Akku ${akkuProz(g[2])} %</span>`:'';
+  return `<button class="puck ${i>=0?'sel':''} ${waehlbar(g)?'':'aus'}" data-mac="${g[0]}"><span class="ring">${i>=0?i+1:''}</span>`+
+   `<span class="n">${esc(g[1])}</span>${s?`<span class="s">${s}</span>`:''}</button>`;}).join('');
+ setze($('pucks'),h||'<div class="leer">Verbinde ...</div>');
+ const frei=D.geraete.filter(g=>g[12]==0&&g[5]&&!g[8]).length,bes=D.geraete.filter(g=>g[12]==2&&g[5]).length;
+ setze($('andere'),D.geraete.filter(meine).length<2?(frei?`${frei} freie${frei==1?'r':''} Puck${frei==1?'':'s'} in der Nähe. Mit „Sammeln“ holst du sie zu dir.`:'Noch keine weiteren Pucks in der Nähe.')+(bes?` ${bes} bei anderen Gruppen.`:''):
+  (frei||bes?[frei?frei+' frei':'',bes?bes+' bei anderen Gruppen':''].filter(x=>x).join(' · '):''));
+}
+function blinken(mac){post('/api/blinken?mac='+mac).then(()=>toast(nameVon(mac)+' blinkt')).catch(zeig);}
+let lang=null,langWar=false;
+$('pucks').addEventListener('pointerdown',e=>{const p=e.target.closest('.puck');if(!p)return;langWar=false;
+ clearTimeout(lang);lang=setTimeout(()=>{langWar=true;brumm(30);blinken(p.dataset.mac);},550);});
+['pointerup','pointerleave','pointercancel'].forEach(n=>$('pucks').addEventListener(n,()=>clearTimeout(lang)));
+$('pucks').oncontextmenu=e=>e.preventDefault();
+$('pucks').onclick=e=>{
+ const p=e.target.closest('.puck');if(!p)return;
+ if(langWar){langWar=false;return;}
+ if(p.classList.contains('aus'))return;
+ const mac=p.dataset.mac,i=sel.indexOf(mac);
+ if(i>=0)sel.splice(i,1);else sel.push(mac);
+ zeichne();
+};
+$('alle').onclick=()=>{if(!D)return;const a=D.geraete.filter(waehlbar).map(x=>x[0]);sel=sel.length==a.length?[]:a;zeichne();};
+
+// ---------- Pucks sammeln (Gruppe) ----------
+let samVorher=[];
+async function samZeigen(an){
+ if(an){
+  try{await post('/api/sammeln?an=1');}catch(x){zeig(x);return;}
+  samVorher=D?D.geraete.filter(meine).map(g=>g[0]):[];
+  samOffen=true;blatt('sam',true);laden();
+ }else{
+  samOffen=false;blatt('sam',false);post('/api/sammeln?an=0').catch(()=>{});
+ }
+}
+function zeichneSam(){
+ const l=D.geraete.filter(meine);
+ setze($('samPucks'),l.map(g=>`<div class="puck ${samVorher.includes(g[0])?'':'neu'}"><span class="ring">${g[8]?'✓':''}</span><span class="n">${esc(g[1])}</span></div>`).join(''));
+ const s=Math.ceil(D.sammeln/1000);
+ setze($('samZeit'),s?`Noch ${s} s`:'Zeit abgelaufen. <button class="link" id="samNochmal">Weiter sammeln</button>');
+ const frei=D.geraete.filter(g=>g[12]==0&&g[5]&&!g[8]).length;
+ setze($('samAndere'),frei?`${frei} freie${frei==1?'r':''} Puck${frei==1?'':'s'} in der Nähe`:'Keine freien Pucks in der Nähe');
+}
+$('samAuf').onclick=()=>samZeigen(true);
+$('gSammeln').onclick=()=>{einstZeigen(false);samZeigen(true);};
+$('samZu').onclick=()=>samZeigen(false);
+$('samZeit').onclick=e=>{if(e.target.id=='samNochmal')post('/api/sammeln?an=1').then(laden).catch(zeig);};
+
+// ---------- Uebung waehlen ----------
+function zeichneSpiele(){
+ setze($('spiele'),alleUebungen().map(g=>`<button class="spiel ${cfg.u==g.u?'sel':''}" data-u="${g.u}" style="--c:${g.c}">${g.i}<span>${esc(g.n)}</span></button>`).join(''));
+ const g=uebungVon(cfg.u),anders=g&&!gleichEinst(g,cfg);
+ let h='';
+ if(cfg.m==4)h=`<p class="hinweis" style="margin:0">${sel.length>1?'Start: <b>'+esc(nameVon(sel[0]))+'</b> · Ziel: <b>'+esc(nameVon(sel[sel.length-1]))+'</b>':
+  sel.length?'Zweimal denselben Puck berühren':'Erster Puck = Start, letzter = Ziel'}. Die Zeit läuft ab dem ersten Berühren.</p>`;
+ else{
+  const t=[zielText(cfg),'Pause '+pauseName(cfg).toLowerCase()];
+  if(cfg.l)t.push('Licht aus nach '+lText(cfg.l));
+  if(cfg.d)t.push(cfg.d+' Ablenkfarbe'+(cfg.d>1?'n':''));
+  if(cfg.s>1)t.push(cfg.s+' Spieler');
+  h=(g&&g.t&&!anders?`<p class="hinweis" style="margin:0">${esc(g.t)}</p>`:'')+
+   `<div class="zus"><span>${anders?'<b style="color:var(--tx)">Angepasst:</b> ':''}${esc(t.join(' · '))}</span></div>`;
+ }
+ setze($('opt'),h);
+ $('bauAuf').hidden=cfg.m==4;
+ zeichneNamen();
+ const r=rekord();
+ setze($('rekord'),(r?`<span>Rekord <b>${r.t}</b>${r.wer?' · '+esc(r.wer):''}</span>`:'')+'<span class="links"><button class="link" id="rangAuf">Rangliste</button><button class="link" id="resAuf">Resultate</button></span>');
+}
+// Ein Namensfeld pro Spieler (der Inhalt wird nur gesetzt, wenn man nicht gerade darin schreibt)
+const spielerZahl=()=>cfg.m==4?1:cfg.s;
+function zeichneNamen(){
+ const n=spielerZahl();let h='';
+ for(let i=0;i<n;i++)h+=`<div class="namen">${n>1?`<i class="spdot" style="background:${SPF[i]}"></i>`:''}<input class="feld" id="sp${i}" data-i="${i}" maxlength="40" `+
+  `placeholder="${n>1?'Spieler '+(i+1)+' ('+SPN[i]+')':'Name'}" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" name="rt-spieler-${i}">`+
+  (i==0?`<button class="klein" id="wer">${esc(aktKlasse||'Klasse')}</button>`:'')+'</div>';
+ const neu=setze($('namen'),h);
+ for(let i=0;i<n;i++){const f=$('sp'+i);if((neu||document.activeElement!=f)&&f.value!=(cfg.sp[i]||''))f.value=cfg.sp[i]||'';}
+}
+$('namen').oninput=e=>{const i=+e.target.dataset.i;if(isNaN(i))return;cfg.sp[i]=e.target.value;cfgSpeichern();};
+$('namen').onclick=e=>{if(e.target.closest('#wer'))persZeigen(true);};
+// Rekord fuer genau diese Einstellung (nur ein Spieler). D.liste: [spieler, modus, param, wertung, treffer, fehler, pucks, variante, kennung]
+function rekord(){
+ if(cfg.m!=4&&cfg.s>1)return null;
+ const km=kennM(cfg),p=kennP(cfg),f=variante(cfg);
+ const l=(D.liste||[]).filter(x=>x[1]==km&&x[2]==p&&x[7]==f);
+ if(!l.length)return null;
+ const b=l.reduce((a,x)=>(km==3?x[3]>a[3]:x[3]<a[3])?x:a);
+ return {t:wertText(km,b[3]),wer:b[0]};
+}
+$('rekord').onclick=e=>{if(e.target.closest('#rangAuf'))rangZeigen(true);if(e.target.closest('#resAuf'))resZeigen(true);};
+$('spiele').onclick=e=>{const b=e.target.closest('.spiel');if(!b)return;waehle(+b.dataset.u);zeichne();};
+
+// ---------- Anpassen (Baukasten) ----------
+function bauZeile(titel,k,l,hinweis){
+ const wert=k=='pz'?PAUSEN.findIndex(x=>x[0]==cfg.p&&x[1]==cfg.q):cfg[k];
+ return `<div class="bz"><span>${titel}${hinweis?`<small>${hinweis}</small>`:''}</span><div class="chips">`+
+  l.map(([v,t])=>`<button class="chip ${wert===v?'sel':''}" data-k="${k}" data-v="${v}">${t}</button>`).join('')+'</div></div>';
+}
+function zeichneBau(){
+ const c=cfg,g=uebungVon(c.u),anders=g&&!gleichEinst(g,c);
+ $('bauUnter').textContent=g?g.n+(anders?' (angepasst)':''):uebungName(c);
+ let h=bauZeile('Lichter','a',LICHTER.map((t,i)=>[i,t]),['Ein Puck nach dem anderen, zufällig','Alle Pucks leuchten, alle berühren','In der Reihenfolge der Auswahl','Abwechselnd der erste Puck (weiss) und ein anderer'][c.a]);
+ h+=bauZeile('Ende','e',[[0,c.a==1?'Nach Runden':'Nach Treffern'],[1,'Nach Zeit']]);
+ const zl=c.e==1?[15,30,45,60,120]:[5,10,20,30,50];
+ if(!zl.includes(c.z)){zl.push(c.z);zl.sort((a,b)=>a-b);}
+ h+=bauZeile(c.e==1?'Dauer':c.a==1?'Runden':'Treffer','z',zl.map(v=>[v,c.e==1?sekText(v):String(v)]).concat([[-1,'Andere ...']]),
+  c.e==0&&c.s>1?'Wer zuerst so viele Treffer hat, gewinnt':'');
+ if(c.a==0)h+=bauZeile('Spieler','s',[1,2,3,4].map(v=>[v,String(v)]),c.s>1?'Jeder Spieler hat seine Farbe und berührt nur diese':'');
+ h+=bauZeile('Pause zwischen den Lichtern','pz',PAUSEN.map((x,i)=>[i,x[2]+(i?' ('+(x[0]/1000+'–'+x[1]/1000).replace(/\./g,',')+' s)':'')]));
+ h+=bauZeile('Licht geht aus nach','l',LEUCHT.map((ms,i)=>[i,i?lText(i):'Nie']),c.l?'Nicht rechtzeitig berührt = verpasst (zählt 1 s)':'');
+ if(c.s==1&&c.a!=1)h+=bauZeile('Ablenkfarben','d',[[0,'Keine'],[1,'1'],[2,'2'],[3,'3']],'Andere Pucks leuchten in falschen Farben: nicht berühren (zählt 1 s)');
+ setze($('bauInhalt'),h);
+ let k='';
+ if(g&&g.eigen)k=anders?'<button class="zweit" data-a="neu">Als neue Übung</button><button class="zweit haupt" data-a="speichern">Speichern</button>':
+  '<button class="zweit gefahr" data-a="weg">Löschen</button><button class="zweit" data-a="name">Umbenennen</button>';
+ else k=(anders?'<button class="zweit" data-a="zurueck">Zurücksetzen</button>':'')+'<button class="zweit haupt" data-a="neu">Als Übung speichern</button>';
+ setze($('bauKnoepfe'),k);
+}
+function bauZeigen(an){bauOffen=an;blatt('bau',an);if(an)zeichneBau();else zeichne();}
+$('bauAuf').onclick=()=>bauZeigen(true);
+$('bauZu').onclick=()=>bauZeigen(false);
+$('bauInhalt').onclick=async e=>{
+ const b=e.target.closest('.chip');if(!b)return;
+ const k=b.dataset.k,v=+b.dataset.v;
+ if(k=='pz'){cfg.p=PAUSEN[v][0];cfg.q=PAUSEN[v][1];}
+ else if(k=='z'&&v<0){
+  $('dlgFeld').inputMode='numeric';
+  const t=await frage(cfg.e==1?'Dauer in Sekunden':cfg.a==1?'Anzahl Runden':'Anzahl Treffer',cfg.e==1?'5 bis 600':'1 bis 200',String(cfg.z));
+  $('dlgFeld').inputMode='';
+  const n=parseInt(t);if(t===null||!n)return;cfg.z=n;
+ }
+ else{
+  cfg[k]=v;
+  if(k=='e'){const g=uebungVon(cfg.u);cfg.z=g&&g.m==1&&g.e==v?g.z:v==1?30:20;}
+ }
+ pruefe(cfg);cfgSpeichern();zeichneBau();
+};
+$('bauKnoepfe').onclick=async e=>{
+ const b=e.target.closest('button');if(!b)return;const a=b.dataset.a,g=uebungVon(cfg.u);
+ if(a=='zurueck'){waehle(cfg.u);}
+ if(a=='neu'){
+  const n=await frage('Eigene Übung','Name der Übung (z. B. „Aufwärmen 3a“)',g&&!g.eigen?g.n+' 2':'');if(!n)return;
+  const u=Math.max(99,...EIG.map(x=>x.u))+1,x={u,n:n.slice(0,30)};FELDER.forEach(k=>x[k]=cfg[k]);
+  EIG.push(x);eigSpeichern();cfg.u=u;cfgSpeichern();toast('Gespeichert: '+x.n);
+ }
+ if(a=='speichern'&&g&&g.eigen){const x=EIG.find(y=>y.u==g.u);FELDER.forEach(k=>x[k]=cfg[k]);eigSpeichern();toast('Gespeichert');}
+ if(a=='name'&&g&&g.eigen){const n=await frage('Umbenennen','Neuer Name der Übung',g.n);if(!n)return;EIG.find(y=>y.u==g.u).n=n.slice(0,30);eigSpeichern();}
+ if(a=='weg'&&g&&g.eigen){
+  if(!await frage(`„${g.n}“ löschen?`,'Die Übung verschwindet von diesem Handy. Die Resultate bleiben.'))return;
+  EIG=EIG.filter(y=>y.u!=g.u);eigSpeichern();waehle(1);
+ }
+ zeichneBau();
+};
+
+// ---------- Starten ----------
+function startFehler(){
+ const n=sel.length;
+ if(!n)return 'Pucks auswählen';
+ if(cfg.m==4)return '';
+ if(cfg.a==3&&n<2)return 'Heimbasis: mindestens 2 Pucks';
+ if(cfg.s>1&&n<cfg.s)return `${cfg.s} Spieler: mindestens ${cfg.s} Pucks`;
+ if(cfg.d&&n<2)return 'Ablenkfarben: mindestens 2 Pucks';
+ return '';
+}
+function zeichneKnopf(){
+ const b=$('start'),f=laeuft()?'':startFehler(),g=uebungVon(cfg.u);
+ b.disabled=!!f;
+ b.textContent=laeuft()?'Spiel anzeigen':f||`${g&&gleichEinst(g,cfg)?g.n:'Übung'} starten`;
+}
+async function starten(){
+ if(laeuft()){arenaZu=false;zeichneArena();return;}
+ const n=spielerZahl(),namen=cfg.sp.slice(0,n).map(x=>kurz(String(x||'').replace(/\|/g,' ')));
+ const q=cfg.m==4?`m=4&u=8&sp=${encodeURIComponent(namen[0])}`:
+  `m=1&a=${cfg.a}&e=${cfg.e}&z=${cfg.z}&l=${cfg.l}&d=${cfg.d}&s=${cfg.s}&p=${cfg.p}&q=${cfg.q}&u=${cfg.u||0}&sp=${encodeURIComponent(namen.join('|'))}`;
+ try{await post(`/api/start?${q}&g=${sel.join(',')}`);arenaZu=false;laden();}catch(x){zeig(x);}
+}
+$('start').onclick=starten;
+
+// ---------- Laufendes Spiel ----------
+// D.spiel: z (0 bereit, 1 Countdown, 2 laeuft, 3 fertig), m, a, e, s, ziel, l, d, cd, t, runde, tr, vp, fa, best, last,
+//   wert, rek, neu, sw, sieg, sp (Namen), tn: [name, mac, treffer, fehler, mittel, beste, farbe (-1 = aus)],
+//   pl: [treffer, verpasst, falsch, mittel, beste, wertung, platz], erg (am Ende): [puck, ergebnis, ms, spieler]
+function gross(zahl,einheit,farbe){return `<div class="riesig" ${farbe?`style="color:${farbe}"`:''}>${zahl}${einheit?`<small> ${einheit}</small>`:''}</div>`;}
+function wert(t,w){return `<div><span>${t}</span><b>${w}</b></div>`;}
+function tempoFarbe(ms){return ms<300?'#22e0d0':ms<450?'#35d07f':ms<650?'#ffd60a':'#ff9a3c';}
+function apucks(s){
+ return '<div class="pucks reihe">'+s.tn.map(t=>`<div class="puck ${t[6]>=0?'bunt':''}" ${t[6]>=0?`style="--f:${pfarbe(t[6])}"`:''}><span class="ring"></span><span class="n">${esc(t[0])}</span></div>`).join('')+'</div>';
+}
+const spName=(s,k)=>s.sp&&s.sp[k]?s.sp[k]:SPN[k];
+function tafel(s,ende){
+ return '<div class="tafel">'+s.pl.map((p,k)=>`<div style="--f:${SPF[k]}" class="${ende&&s.sieg==k?'sieg':''}"><span>${esc(spName(s,k))}</span><b>${p[0]}</b><small>${p[3]?'Ø '+p[3]+' ms':'Treffer'}</small></div>`).join('')+'</div>';
+}
+function zeichneArena(){
+ const s=D.spiel,zeigen=laeuft()||(s.z==3&&!arenaZu);
+ blatt('arena',zeigen);
+ if(!zeigen)return;
+ $('aTitel').textContent=s.m==4?'Stoppuhr':uebungName(einstVon(s.km||1,s.kp||s.ziel,s.kv||0,s.s),s.u);
+ $('aSpieler').textContent=s.s>1?s.sp.map((n,k)=>n||SPN[k]).join(' gegen '):(s.sp&&s.sp[0])||'';
+ $('aStopp').hidden=s.z==3;
+ let h='',fuss='';
+ if(s.z==1){h=`<div class="riesig pop">${s.cd||'Los'}</div><div class="unter">Bereit machen</div>`+(s.s>1?tafel(s):'');}
+ else if(s.z==3){
+  const nx=naechste(s);
+  h=ergebnis(s)+(s.s>1?'':'<button class="link" data-a="rang">Rangliste ansehen</button>');
+  fuss=`<button class="zweit" data-a="zu">Schliessen</button><button class="zweit ${nx?'':'haupt'}" data-a="nochmal">Nochmal</button>`+
+   (nx?`<button class="zweit haupt" data-a="weiter" data-n="${esc(nx.join('|'))}">${esc(nx.map(n=>n.split(' ')[0]).join(' & '))}</button>`:'');}
+ else h=spielLaeuft(s);
+ setze($('buehne'),h);setze($('afuss'),fuss);
+}
+function spielLaeuft(s){
+ if(s.m==4){const t=s.sw?s.t+weiter():s.t;
+  return (s.sw?gross(...zeitT(t)):'<div class="mittel">Bereit</div>')+`<div class="unter">${s.sw?'Zum grünen Puck':'Den weissen Puck berühren, dann läuft die Zeit'}</div>`;}
+ const zeit=s.e==1,rest=zeit?Math.max(0,s.ziel*1000-(s.t+weiter())):0,restS=Math.ceil(rest/1000);
+ const fa=s.fa?` · <span class="fehler">${s.fa} falsch</span>`:'',vp=s.vp?` · ${s.vp} verpasst`:'';
+ if(s.s>1)return tafel(s)+`<div class="unter">${zeit?'Noch '+restS+' s':'Wer zuerst '+s.ziel+' Treffer hat'}</div>`+apucks(s);
+ if(zeit)return gross(restS,'s')+`<div class="unter">${s.tr} Treffer${vp}${fa}</div>`+
+  `<div class="balken"><i style="width:${rest/(s.ziel*10)}%"></i></div>`+apucks(s);
+ const n=s.a==1?s.runde:s.tr;
+ return (s.last?gross(s.last,'ms',tempoFarbe(s.last)):gross('–'))+
+  `<div class="unter">${s.a==1?'Runde '+Math.min(n+1,s.ziel):'Treffer '+n} von ${s.ziel}${vp}${fa}</div>`+
+  `<div class="balken"><i style="width:${n/s.ziel*100}%"></i></div>`+apucks(s);
+}
+function ergebnis(s){
+ const w=s.wert,rek=s.neu?'<div class="marke rek pop">Neuer Rekord</div>':'';
+ const alt=!s.neu&&s.rek?`<div class="unter">Rekord: ${wertText(s.km,s.rek)}</div>`:'';
+ if(s.m==4)return w?'<div class="marke">Zeit</div>'+gross(...zeitT(w))+rek+alt:gross('–')+'<div class="unter">Kein gültiges Ergebnis</div>';
+ if(s.s>1){
+  const l=s.pl.map((p,k)=>[k,p]).sort((a,b)=>a[1][6]-b[1][6]);
+  return (s.sieg>=0?'<div class="marke">Gewonnen</div>'+`<div class="sieger pop" style="color:${SPF[s.sieg]}">${esc(spName(s,s.sieg))}</div>`:
+   gross('–')+'<div class="unter">Niemand hat getroffen</div>')+tafel(s,true)+
+   (s.s>2?'<div class="karte" style="width:min(420px,100%)"><table>'+l.map(([k,p])=>`<tr><td class="nr">${p[6]}.</td><td><i class="spdot" style="background:${SPF[k]}"></i>${esc(spName(s,k))}</td>`+
+   `<td class="r">${p[0]} Treffer</td><td class="r muted">${p[3]?'Ø '+p[3]+' ms':''}</td></tr>`).join('')+'</table></div>':'');
+ }
+ if(!w)return gross('–')+'<div class="unter">Kein gültiges Ergebnis</div>';
+ const p=s.pl[0]||[0,0,0,0,0],e=(s.erg||[]).filter(x=>x[3]==0&&x[1]!=3&&x[1]!=4),max=Math.max(1,...e.map(x=>x[1]==1?x[2]:0));
+ const werte='<div class="werte">'+(s.e==1?wert('Ø Zeit',p[3]?p[3]+' ms':'–'):wert('Treffer',s.tr))+wert('Beste',s.best?s.best+' ms':'–')+
+  (s.l?wert('Verpasst',s.vp):'')+(s.d?wert('Falsche Farbe',s.fa):'')+'</div>';
+ const diag=e.length>1?'<div class="diagramm">'+e.map(x=>`<i class="${x[1]==1?'':'f'}" style="height:${x[1]==1?Math.max(6,x[2]/max*100):100}%"></i>`).join('')+'</div>':'';
+ if(s.e==1)return '<div class="marke">Treffer</div>'+gross(w,'',w?'var(--ok)':'')+rek+alt+werte+diag;
+ return `<div class="marke">${s.a==1?'Ø Zeit pro Runde':'Reaktionszeit'}</div>`+gross(w,'ms',tempoFarbe(w))+rek+alt+werte+diag;
+}
+$('aStopp').onclick=()=>post('/api/stopp').then(laden).catch(zeig);
+$('buehne').onclick=e=>{if(e.target.closest('[data-a=rang]'))rangZeigen(true,kennung(einstVon(D.spiel.km,D.spiel.kp,D.spiel.kv,1)));};
+$('afuss').onclick=e=>{
+ const b=e.target.closest('button');if(!b)return;const a=b.dataset.a;
+ if(a=='zu'){arenaZu=true;zeichneArena();}
+ if(a=='nochmal'||a=='weiter'){
+  if(a=='weiter'){b.dataset.n.split('|').forEach((n,i)=>cfg.sp[i]=n);cfgSpeichern();zeichneNamen();}
+  sel=D.spiel.tn.map(t=>t[1]).filter(m=>{const g=geraet(m);return g&&waehlbar(g);});
+  starten();}
+};
+function summe(s,i){return (s.pl||[]).reduce((a,p)=>a+p[i],0);}
+function ereignisse(a,b){
+ if(b.z==1&&b.cd>0&&(a.z!=1||a.cd!=b.cd))T.tick();
+ if(a.z==1&&b.z==2)T.los();
+ if(b.z==2&&a.z==2){
+  if(b.m==1){if(summe(b,0)>summe(a,0))T.gut();if(summe(b,2)>summe(a,2)){T.schlecht();brumm(80);
+   const e=$('buehne');e.classList.remove('wackeln');void e.offsetWidth;e.classList.add('wackeln');}}
+  if(b.m==4&&b.sw&&!a.sw)T.los();
+ }
+ if((a.z==1||a.z==2)&&b.z==3){
+  if(b.s>1){if(b.sieg>=0){T.fertig();konfetti();}else T.schlecht();}
+  else if(b.neu){T.rekord();konfetti();}else if(b.wert)T.fertig();else T.schlecht();
+  syncBald(1500);   // das Spiel in die Resultate holen
+ }
+}
+function animieren(){if(D&&D.spiel.z==2&&!arenaZu)zeichneArena();requestAnimationFrame(animieren);}
+
+// ---------- Rangliste (auf den Pucks, nur ein Spieler) ----------
+let rangTab='',rangBearb=false;
+function zeichneRang(){
+ const liste=D.liste||[],gr=[];
+ liste.forEach(x=>{const k=x[1]+'_'+x[2]+'_'+x[7];if(!gr.some(g=>g.k==k))gr.push({k,m:x[1],n:uebungName(einstVon(x[1],x[2],x[7],1))});});
+ gr.sort((a,b)=>a.n.localeCompare(b.n,'de',{numeric:true}));
+ if(!gr.some(g=>g.k==rangTab))rangTab=gr.length?gr[0].k:'';
+ setze($('rangReiter'),gr.map(g=>`<button class="chip ${g.k==rangTab?'sel':''}" data-t="${g.k}">${esc(g.n)}</button>`).join(''));
+ const g=gr.find(x=>x.k==rangTab);
+ let h='';
+ if(g){
+  const l=liste.filter(x=>x[1]+'_'+x[2]+'_'+x[7]==g.k).sort((a,b)=>g.m==3?b[3]-a[3]:a[3]-b[3]);
+  h='<div class="karte" style="margin-top:14px"><table>'+l.map((x,i)=>`<tr class="${i?'':'erster'}"><td class="nr">${i+1}.</td><td>${esc(x[0])}</td><td class="r">${wertText(g.m,x[3])}</td>`+
+   (rangBearb?`<td class="k"><button class="klein weg" data-id="${x[8]}" data-wer="${esc(x[0])}">Löschen</button></td>`:'')+'</tr>').join('')+'</table></div>';
+ }
+ setze($('rangListe'),h||'<p class="hinweis" style="margin-top:20px">Noch keine Einträge. In die Rangliste kommt jedes Spiel mit einem Spieler.</p>');
+ $('rangBearb').hidden=!liste.length;
+ $('rangBearb').classList.toggle('an',rangBearb);
+ $('rangAlles').hidden=!rangBearb||!liste.length;
+}
+function rangZeigen(an,tab){
+ rangOffen=an;rangBearb=false;
+ if(an&&D){rangTab=tab||kennung(cfg);zeichneRang();laden();}
+ blatt('rang',an);
+}
+$('rangZu').onclick=()=>rangZeigen(false);
+$('rangBearb').onclick=()=>{rangBearb=!rangBearb;zeichneRang();};
+$('rangReiter').onclick=e=>{const b=e.target.closest('button');if(!b)return;rangTab=b.dataset.t;zeichneRang();};
+$('rangListe').onclick=async e=>{
+ const b=e.target.closest('.weg');if(!b)return;
+ if(!await frage('Eintrag löschen?',`Der Eintrag von ${b.dataset.wer} wird auf allen Pucks gelöscht.`))return;
+ try{await post('/api/rang-loeschen?id='+b.dataset.id);D.liste=D.liste.filter(x=>x[8]!=b.dataset.id);zeichne();}catch(x){zeig(x);}
+};
+$('rangAlles').onclick=async()=>{
+ if(!await frage('Ganze Rangliste löschen?','Alle Einträge in allen Spielen werden auf allen Pucks gelöscht.'))return;
+ try{await post('/api/liste-loeschen');D.liste=[];rangBearb=false;zeichne();toast('Rangliste gelöscht');}catch(x){zeig(x);}
+};
+
+// ---------- Klassen (nur auf diesem Handy) ----------
+// KL: [{n:'3a', namen:['Anna Muster', ...]}]
+let KL=jsonGemerkt('rtKlassen',[]),aktKlasse=gemerkt('rtKlasse')||'',naechsteAn=gemerkt('rtNaechste')!='0';
+const klasse=n=>KL.find(k=>k.n==n);
+function klassenSpeichern(){merken('rtKlassen',JSON.stringify(KL));}
+// Klasse zu einem Namen: zuerst die gewaehlte Klasse, sonst die einzige, in der er vorkommt
+function klasseVon(name){
+ const k=kurz(name),a=klasse(aktKlasse);
+ if(a&&a.namen.some(n=>kurz(n)==k))return a.n;
+ const l=KL.filter(x=>x.namen.some(n=>kurz(n)==k));
+ return l.length==1?l[0].n:'';
+}
+function vollerName(name,kl){const k=klasse(kl);if(!k)return name;return k.namen.find(n=>kurz(n)==kurz(name))||name;}
+// Nach dem Spiel: die naechste(n) Person(en) auf der Klassenliste (nach dem letzten Namen dieses Spiels)
+function naechste(s){
+ const n=s.m==4?1:s.s||1,k=klasse(aktKlasse);
+ if(!naechsteAn||!k||!s.sp||!s.sp[n-1])return null;
+ const i=k.namen.findIndex(x=>kurz(x)==kurz(s.sp[n-1]));
+ const l=i>=0?k.namen.slice(i+1,i+1+n):[];
+ return l.length==n?l:null;
+}
+let kleBearb=null;   // Name der Klasse, die bearbeitet wird ('' = neue)
+function zeichneKle(){
+ setze($('kleListe'),KL.length?'<div class="karte">'+KL.map(k=>`<div class="gz"><div><b>${esc(k.n)}</b><small>${k.namen.length} Namen</small></div><button class="klein" data-k="${esc(k.n)}">Bearbeiten</button></div>`).join('')+'</div>':
+  '<p class="hinweis">Noch keine Klassen. Mit einer Klasse wählst du die Namen einfach aus, und die Resultate sind nach Klasse sortiert.</p>');
+ $('kleForm').hidden=kleBearb===null;$('kleOben').hidden=kleBearb!==null;$('kleWeg').hidden=!kleBearb;
+}
+function kleZeigen(an){blatt('kle',an);kleBearb=null;zeichneKle();
+ if(!an){if($('pers').classList.contains('offen'))zeichnePers();if(resOffen)zeichneRes();}}
+$('kleListe').onclick=e=>{const b=e.target.closest('button');if(!b)return;const k=klasse(b.dataset.k);if(!k)return;
+ kleBearb=k.n;$('kleName').value=k.n;$('kleNamen').value=k.namen.join('\n');zeichneKle();};
+$('kleNeu').onclick=()=>{kleBearb='';$('kleName').value='';$('kleNamen').value='';zeichneKle();$('kleName').focus();};
+$('kleAbbr').onclick=()=>{kleBearb=null;zeichneKle();};
+$('kleOk').onclick=()=>{
+ const n=$('kleName').value.trim();if(!n){toast('Bitte einen Namen für die Klasse');return;}
+ if(n!=kleBearb&&klasse(n)){toast('Diese Klasse gibt es schon');return;}
+ // eine Zeile = ein Name. Aus Excel kopiert: Spalten (Tab) mit Leerzeichen zusammen
+ const namen=[...new Set($('kleNamen').value.split(/\r?\n/).map(z=>z.split('\t').map(x=>x.trim()).filter(x=>x).join(' ')).filter(x=>x))];
+ const alt=kleBearb?klasse(kleBearb):null;
+ if(alt){alt.n=n;alt.namen=namen;if(aktKlasse==kleBearb){aktKlasse=n;merken('rtKlasse',n);}
+  RES.forEach(r=>{if(r.kl==kleBearb)r.kl=n;});resSpeichern();}
+ else{KL.push({n,namen});if(!klasse(aktKlasse)){aktKlasse=n;merken('rtKlasse',n);}}
+ KL.sort((a,b)=>a.n.localeCompare(b.n,'de',{numeric:true}));
+ klassenSpeichern();kleBearb=null;zeichneKle();zeichne();toast(`Klasse ${n}: ${namen.length} Namen`);
+};
+$('kleWeg').onclick=async()=>{
+ if(!await frage(`Klasse ${kleBearb} löschen?`,'Die Resultate bleiben, aber ohne Klasse.'))return;
+ KL=KL.filter(k=>k.n!=kleBearb);RES.forEach(r=>{if(r.kl==kleBearb)r.kl='';});resSpeichern();
+ if(aktKlasse==kleBearb){aktKlasse='';merken('rtKlasse','');}
+ klassenSpeichern();kleBearb=null;zeichneKle();zeichne();
+};
+$('kleZu').onclick=()=>kleZeigen(false);
+
+// ---------- Klassenliste aus einer Excel-Datei (.xlsx: ein ZIP mit XML-Dateien) oder CSV ----------
+async function entpacken(buf){
+ const U=new Uint8Array(buf),dv=new DataView(buf),dateien={};
+ let e=-1;for(let i=U.length-22;i>=Math.max(0,U.length-65557);i--)if(dv.getUint32(i,true)==0x06054b50){e=i;break;}
+ if(e<0)throw new Error('keine Excel-Datei (.xlsx)');
+ let p=dv.getUint32(e+16,true);
+ for(let k=dv.getUint16(e+10,true);k>0&&dv.getUint32(p,true)==0x02014b50;k--){
+  const nl=dv.getUint16(p+28,true);
+  dateien[new TextDecoder().decode(U.subarray(p+46,p+46+nl))]={art:dv.getUint16(p+10,true),gross:dv.getUint32(p+20,true),lok:dv.getUint32(p+42,true)};
+  p+=46+nl+dv.getUint16(p+30,true)+dv.getUint16(p+32,true);
+ }
+ return async name=>{
+  const f=dateien[name];if(!f)return null;
+  const o=f.lok+30+dv.getUint16(f.lok+26,true)+dv.getUint16(f.lok+28,true),d=U.subarray(o,o+f.gross);
+  if(f.art==0)return new TextDecoder().decode(d);
+  if(f.art!=8||!window.DecompressionStream)throw new Error('dieser Browser kann die Datei nicht entpacken');
+  return await new Response(new Blob([d]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+ };
+}
+async function excelLesen(buf){
+ const lesen=await entpacken(buf),P=new DOMParser(),xml=t=>P.parseFromString(t,'application/xml');
+ const tx=el=>[...el.getElementsByTagName('t')].map(t=>t.textContent).join('');
+ const ss=[],s=await lesen('xl/sharedStrings.xml');
+ if(s)[...xml(s).getElementsByTagName('si')].forEach(si=>ss.push(tx(si)));
+ const wb=await lesen('xl/workbook.xml');if(!wb)throw new Error('keine Excel-Datei (.xlsx)');
+ const rel=await lesen('xl/_rels/workbook.xml.rels'),ziele={};
+ if(rel)[...xml(rel).getElementsByTagName('Relationship')].forEach(r=>ziele[r.getAttribute('Id')]=r.getAttribute('Target'));
+ const blaetter=[];let nr=0;
+ for(const sh of xml(wb).getElementsByTagName('sheet')){
+  nr++;
+  let t=ziele[sh.getAttribute('r:id')]||'worksheets/sheet'+nr+'.xml';t=t.startsWith('/')?t.slice(1):'xl/'+t.replace(/^\.\//,'');
+  const x=await lesen(t);if(!x)continue;
+  const zeilen=[];
+  for(const row of xml(x).getElementsByTagName('row')){
+   const z=[];
+   for(const c of row.getElementsByTagName('c')){
+    let col=0;for(const ch of (c.getAttribute('r')||'').replace(/\d+/g,''))col=col*26+ch.charCodeAt(0)-64;
+    col=col?col-1:z.length;
+    const v=c.getElementsByTagName('v')[0],typ=c.getAttribute('t');
+    const w=typ=='s'?ss[+(v?v.textContent:0)]:typ=='inlineStr'?tx(c):v?v.textContent:'';
+    z[col]=String(w==null?'':w).trim();
+   }
+   zeilen.push(Array.from(z,x=>x||''));
+  }
+  blaetter.push({name:sh.getAttribute('name')||'',zeilen});
+ }
+ return blaetter;
+}
+function csvLesen(t){
+ const z=t.replace(/^\uFEFF/,'').split(/\r?\n/).filter(x=>x.trim());
+ const trenn=[';','\t',','].map(c=>[c,(z[0]||'').split(c).length]).sort((a,b)=>b[1]-a[1])[0][0];
+ return z.map(l=>l.split(trenn).map(x=>x.trim().replace(/^"(.*)"$/,'$1')));
+}
+// Kopfzeile suchen (Klasse, Vorname, Nachname, Name). Ohne Spalte Klasse: Name des Blatts, sonst der Datei
+function namenAus(blaetter,dateiName){
+ const erg={},standard=/^(tabelle|sheet|blatt|feuil|hoja)\s*\d*$/i;
+ const dazu=(k,n)=>{k=String(k).trim().slice(0,20);n=String(n).replace(/\s+/g,' ').trim();if(!k||!n)return;(erg[k]=erg[k]||[]);if(!erg[k].includes(n))erg[k].push(n);};
+ blaetter.forEach(b=>{
+  const blatt=!b.name||standard.test(b.name)?dateiName:b.name;
+  let kopf=-1,ci={};
+  for(let r=0;r<Math.min(5,b.zeilen.length)&&kopf<0;r++){
+   const z=b.zeilen[r].map(x=>x.toLowerCase().trim()),f=re=>z.findIndex(x=>re.test(x));
+   const k=f(/^(klasse|class|kl\.?)$/),v=f(/^(vorname|first ?name|prénom|prenom)$/),nn=f(/^(nachname|familienname|last ?name|nom)$/),
+    n=f(/^(name|namen|schüler|schülerin|schüler\/in|schueler|lernende|person)$/);
+   if(v>=0||nn>=0||n>=0){kopf=r;ci={k,v,l:nn>=0?nn:n};}
+  }
+  b.zeilen.slice(kopf+1).forEach(z=>{
+   let name,kl=blatt;
+   if(kopf>=0){name=[ci.v>=0?z[ci.v]:'',ci.l>=0?z[ci.l]:''].filter(x=>x).join(' ');if(ci.k>=0&&z[ci.k])kl=z[ci.k];}
+   else name=z.slice(0,2).filter(x=>x&&!/^\d+$/.test(x)).join(' ');
+   if(name)dazu(kl,name);
+  });
+ });
+ return erg;
+}
+$('kleDatei').onchange=async e=>{
+ const f=e.target.files[0];e.target.value='';if(!f)return;
+ try{
+  if(/\.xls$/i.test(f.name))throw new Error('bitte in Excel als .xlsx speichern');
+  const bl=/\.xlsx$/i.test(f.name)?await excelLesen(await f.arrayBuffer()):[{name:'',zeilen:csvLesen(await f.text())}];
+  const erg=namenAus(bl,f.name.replace(/\.[^.]+$/,'').slice(0,20)),kls=Object.keys(erg);
+  if(!kls.length){toast('Keine Namen gefunden');return;}
+  const txt=kls.map(k=>`${k}: ${erg[k].length} Namen${klasse(k)?' (wird ergänzt)':''}`).join(', ');
+  if(!await frage(kls.length==1?'Klasse übernehmen?':kls.length+' Klassen übernehmen?',txt))return;
+  kls.forEach(k=>{const a=klasse(k);if(a)erg[k].forEach(n=>{if(!a.namen.includes(n))a.namen.push(n);});else KL.push({n:k,namen:erg[k]});});
+  KL.sort((a,b)=>a.n.localeCompare(b.n,'de',{numeric:true}));
+  if(!klasse(aktKlasse)){aktKlasse=kls[0];merken('rtKlasse',aktKlasse);}
+  klassenSpeichern();zeichneKle();zeichne();toast(kls.length==1?`Klasse ${kls[0]} übernommen`:`${kls.length} Klassen übernommen`);
+ }catch(x){toast('Datei nicht lesbar: '+x.message);}
+};
+$('kleVorlage').onclick=()=>herunterladen(xlsx([{name:'Klassenliste',spalten:[['Klasse',10],['Vorname',18],['Nachname',18]],
+ zeilen:[['3a','Anna','Muster'],['3a','Ben','Beispiel'],['3b','Chiara','Muster']]}]),'Klassenliste_Vorlage.xlsx');
+
+// ---------- Wer ist dran? (mehrere Spieler: der Reihe nach waehlen, die Farben wie im Spiel) ----------
+let persWahl=[];
+function zeichnePers(){
+ const n=spielerZahl();
+ setze($('persKl'),KL.map(k=>`<button class="chip ${k.n==aktKlasse?'sel':''}" data-k="${esc(k.n)}">${esc(k.n)}</button>`).join('')+
+  `<button class="chip ${!aktKlasse?'sel':''}" data-k="">Ohne Klasse</button>`);
+ $('persUnter').textContent=n>1?`${n} Namen wählen: zuerst ${SPN[0]}, dann ${SPN.slice(1,n).join(', ')}`:'';
+ const k=klasse(aktKlasse);
+ setze($('persNamen'),k?k.namen.map(nm=>{
+  const i=n>1?persWahl.indexOf(nm):kurz(nm)==kurz(cfg.sp[0])?0:-1;
+  return `<button class="chip ${i>=0&&n==1?'sel':''}" data-n="${esc(nm)}" ${i>=0&&n>1?`style="background:${SPF[i]};border-color:${SPF[i]};color:#111"`:''}>${esc(nm)}</button>`;}).join(''):
+  `<p class="hinweis" style="grid-column:1/-1">${KL.length?'Ohne Klasse: die Namen im Feld eintippen.':'Noch keine Klassen. Lege zuerst eine Klasse an (auch aus einer Excel-Datei).'}</p>`);
+ $('persWeiter').classList.toggle('an',naechsteAn);
+}
+function persZeigen(an){blatt('pers',an);persWahl=[];if(an)zeichnePers();}
+function namenSetzen(l){l.forEach((n,i)=>cfg.sp[i]=n);cfgSpeichern();zeichneNamen();zeichne();}
+$('persKl').onclick=e=>{const b=e.target.closest('button');if(!b)return;aktKlasse=b.dataset.k;merken('rtKlasse',aktKlasse);persWahl=[];zeichnePers();zeichne();};
+$('persNamen').onclick=e=>{
+ const b=e.target.closest('button');if(!b)return;const nm=b.dataset.n,n=spielerZahl();
+ if(n==1){namenSetzen([nm]);persZeigen(false);return;}
+ const i=persWahl.indexOf(nm);if(i>=0)persWahl.splice(i,1);else persWahl.push(nm);
+ if(persWahl.length>=n){namenSetzen(persWahl);persZeigen(false);return;}
+ zeichnePers();
+};
+$('persWeiter').onclick=()=>{naechsteAn=!naechsteAn;merken('rtNaechste',naechsteAn?'1':'0');zeichnePers();};
+$('persZu').onclick=()=>{if(persWahl.length)namenSetzen(persWahl);persZeigen(false);};
+$('persKlassen').onclick=()=>kleZeigen(true);
+
+// ---------- Resultate (aus dem Verlauf der Pucks, auf diesem Handy gespeichert) ----------
+// RES: [{k: Kennung, z: Ortszeit (s), sp: Name, kl: Klasse, m: Modus (1, 3, 4), p: Treffer/Sekunden, f: Variante,
+//        w: Wertung, tr: Treffer, fe: Fehler, fa: davon falsche Farbe, be: beste ms, mi: mittlere ms, pu: Pucks,
+//        u: Uebung, s: Anzahl Spieler, pl: Platz, sid: Spiel (gleiche Zahl = gleiches Spiel)}]
+let RES=jsonGemerkt('rtResultate',[]),SYNC=jsonGemerkt('rtSync',{}),WEG=jsonGemerkt('rtWeg',[]),NOTEN=jsonGemerkt('rtNoten',{});
+// SITZ: die Gruppen-Nummern, die dieses Handy geleitet hat. Nur deren Spiele kommen in die Resultate,
+// auch wenn ein anderer Lehrer frueher denselben Puck hatte
+let SITZ=jsonGemerkt('rtSitzungen',[]);
+function sitzungMerken(){
+ if(!D)return;
+ // Verlauf auf dem Puck geloescht und neu gestartet: seine Nummern beginnen wieder bei 1
+ if(SYNC[D.ich]>D.vlfd){SYNC[D.ich]=0;merken('rtSync',JSON.stringify(SYNC));}
+ if(!D.sitzung||D.sitzung=='00000000'||SITZ.includes(D.sitzung))return;
+ SITZ.push(D.sitzung);SITZ=SITZ.slice(-500);merken('rtSitzungen',JSON.stringify(SITZ));
+ // die alten Spiele auf diesem Puck nicht alle durchgehen: neuer Puck ab jetzt, sonst die letzten 300
+ const alt=SYNC[D.ich];SYNC[D.ich]=alt===undefined?D.vlfd:Math.max(alt,D.vlfd-300);merken('rtSync',JSON.stringify(SYNC));
+}
+function resSpeichern(){merken('rtResultate',JSON.stringify(RES));}
+// Eine Uebung = Spiel mit seiner Einstellung. e = Einheit fuer die Note, hoch = mehr ist besser
+function uebung(r){
+ if(r.m!=1&&r.m!=3&&r.m!=4)return null;
+ const s=r.s||1,k=r.m==4?'4':`${r.m}_${r.p}_${r.f}${s>1?'_s':''}`;
+ return {k,n:uebungName(einstVon(r.m,r.p,r.f,s),r.u),e:r.m==1?'ms':r.m==3?'Treffer':'s',hoch:r.m==3};
+}
+function zahl(r,u){return !r.w?null:u.e=='s'?r.w/1000:r.w;}   // Wert in der Einheit der Uebung (null = ungueltig)
+function zahlText(v,u){return v==null?'–':u.e=='s'?(v<60?v.toFixed(2)+' s':sek(v*1000)):u.e=='ms'?Math.round(v)+' ms':v;}
+function noteVon(u,v){
+ const c=NOTEN[u.k];if(!c||v==null)return null;
+ const n6=parseFloat(c.n6),n4=parseFloat(c.n4);if(!isFinite(n6)||!isFinite(n4)||n6==n4)return null;
+ const r=c.r||0.25;let n=4+2*(v-n4)/(n6-n4);n=Math.max(1,Math.min(6,n));
+ return Math.round(Math.round(n/r)*r*100)/100;
+}
+// Verlauf vom verbundenen Puck holen (nur Spiele dieser Gruppe), nur die neuen
+let syncLaeuft=false,syncT=null;
+function syncBald(ms){clearTimeout(syncT);syncT=setTimeout(()=>syncVerlauf(false),ms||0);}
+function eintragLesen(U,o){
+ let p=0;for(let i=0;i<63;i++)p=(p*31+U[o+i])&255;
+ if(U[o+62]!=0xA6||U[o+63]!=p)return null;
+ const d=new DataView(U.buffer,U.byteOffset+o,64),n=U.subarray(o+16,o+32),ende=n.indexOf(0);
+ return {lfd:d.getUint32(0,true),k:d.getUint32(4,true).toString(16).toUpperCase(),z:d.getUint32(8,true),w:d.getUint32(12,true),
+  sp:new TextDecoder().decode(n.subarray(0,ende<0?16:ende)),p:d.getUint16(32,true),tr:d.getUint16(34,true),fe:d.getUint16(36,true),
+  be:d.getUint16(38,true),sid:d.getUint16(40,true),m:U[o+42],f:U[o+43],pu:U[o+44],pl:U[o+45],sitzung:d.getUint32(52,true).toString(16).toUpperCase().padStart(8,'0'),
+  u:d.getUint16(56,true),s:U[o+58]||1,fa:U[o+59],mi:d.getUint16(60,true)};
+}
+async function syncVerlauf(laut){
+ if(!D||syncLaeuft||(!BT.ok&&!DEMO))return;
+ sitzungMerken();
+ syncLaeuft=true;let neu=0;
+ try{
+  let ab=+(SYNC[D.ich]||0);
+  for(let runde=0;runde<100;runde++){
+   const r=await anfrage('GET',`/api/verlauf?ab=${ab}&max=50`,10000);if(r.status!=200)break;
+   const U=r.body;let n=0;
+   for(let o=0;o+64<=U.length;o+=64){
+    n++;const e=eintragLesen(U,o);if(!e)continue;
+    if(e.lfd>ab)ab=e.lfd;
+    if(!SITZ.includes(e.sitzung)||!uebung(e)||RES.some(x=>x.k==e.k)||WEG.includes(e.k))continue;
+    const kl=e.sp&&e.sp!='Gast'?klasseVon(e.sp):'';
+    RES.push({k:e.k,z:e.z,sp:e.sp=='Gast'?'':vollerName(e.sp,kl),kl,m:e.m,p:e.p,f:e.f,w:e.w,tr:e.tr,fe:e.fe,fa:e.fa,be:e.be,mi:e.mi,pu:e.pu,
+     u:e.u,s:e.s,pl:e.pl,sid:e.sid});neu++;
+   }
+   if(n<50)break;
+  }
+  SYNC[D.ich]=ab;merken('rtSync',JSON.stringify(SYNC));
+  if(neu){resSpeichern();if(resOffen)zeichneRes();}
+  if(laut)toast(neu?`${neu} neue Resultate`:'Keine neuen Resultate');
+ }catch(x){if(laut)zeig(x);}
+ syncLaeuft=false;
+}
+let resKl=null,resUe=null,resAuf={};
+function resListe(){return RES.filter(r=>resKl=='*'||(resKl==''?!r.kl:r.kl==resKl));}
+// Pro Person: alle Versuche dieser Uebung, beste, letzte, gewertet, Note
+function resPersonen(u){
+ const l=resListe().filter(r=>uebung(r).k==u.k).sort((a,b)=>a.z-b.z),art=(NOTEN[u.k]||{}).art||'beste';
+ // bei "Alle" zaehlt auch die Klasse (zwei Personen mit gleichem Namen in verschiedenen Klassen)
+ const alle=resKl=='*',id=r=>(alle?(r.kl||'')+'\u0001':'')+(r.sp||''),k=klasse(resKl),ids=k?k.namen.slice():[];
+ l.forEach(r=>{const i=id(r);if(!ids.includes(i))ids.push(i);});
+ return ids.map(i=>{
+  const v=l.filter(r=>id(r)==i),z=v.map(r=>zahl(r,u)).filter(x=>x!=null);
+  const beste=z.length?(u.hoch?Math.max(...z):Math.min(...z)):null,letzte=z.length?z[z.length-1]:null;
+  const gew=art=='letzte'?letzte:beste;
+  return {id:i,n:i.split('\u0001').pop(),kl:v.length?v[0].kl||'':k?k.n:'',v,beste,letzte,gew,note:noteVon(u,gew)};
+ });
+}
+function zeichneRes(){
+ const kls=[...new Set(RES.map(r=>r.kl).filter(x=>x))];
+ KL.forEach(k=>{if(!kls.includes(k.n))kls.push(k.n);});
+ kls.sort((a,b)=>a.localeCompare(b,'de',{numeric:true}));
+ if(resKl===null)resKl=aktKlasse&&kls.includes(aktKlasse)?aktKlasse:'*';
+ const ohne=RES.some(r=>!r.kl);
+ setze($('resKl'),`<button class="chip ${resKl=='*'?'sel':''}" data-k="*">Alle</button>`+kls.map(k=>`<button class="chip ${k==resKl?'sel':''}" data-k="${esc(k)}">${esc(k)}</button>`).join('')+
+  (ohne?`<button class="chip ${resKl==''?'sel':''}" data-k="">Ohne Klasse</button>`:''));
+ const ues=[];resListe().slice().sort((a,b)=>b.z-a.z).forEach(r=>{const u=uebung(r);if(u&&!ues.some(x=>x.k==u.k))ues.push(u);});
+ if(!ues.some(u=>u.k==resUe))resUe=ues.length?ues[0].k:null;
+ setze($('resUe'),ues.map(u=>`<button class="chip ${u.k==resUe?'sel':''}" data-u="${u.k}">${esc(u.n)}</button>`).join(''));
+ const u=ues.find(x=>x.k==resUe);
+ $('resNote').hidden=!u;$('resExcel').disabled=!RES.length;
+ if(!u){setze($('resTab'),`<tr><td class="muted">Noch keine Resultate${resKl&&resKl!='*'?' für diese Klasse':''}. Jedes Spiel kommt hierher, auch mit mehreren Spielern.</td></tr>`);return;}
+ const c=NOTEN[u.k]||{};
+ document.querySelectorAll('#resNote .e').forEach(e=>e.textContent='('+u.e+')');
+ if(document.activeElement!=$('n6'))$('n6').value=c.n6||'';
+ if(document.activeElement!=$('n4'))$('n4').value=c.n4||'';
+ setze($('nRund'),[0.5,0.25,0.1].map(r=>`<button class="chip ${(c.r||0.25)==r?'sel':''}" data-r="${r}">auf ${String(r).replace('.',',')}</button>`).join(''));
+ setze($('nArt'),[['beste','Bester Versuch'],['letzte','Letzter Versuch']].map(a=>`<button class="chip ${(c.art||'beste')==a[0]?'sel':''}" data-a="${a[0]}">${a[1]}</button>`).join(''));
+ $('resNoteTitel').textContent=c.n6&&c.n4?`Note: 6 bei ${c.n6} ${u.e}, 4 bei ${c.n4} ${u.e}`:'Note berechnen';
+ const P=resPersonen(u),art=c.art||'beste';
+ let h=`<tr><th>Name</th><th class="r">Versuche</th><th class="r">${art=='letzte'?'Letzter':'Bester'}</th><th class="r">Note</th></tr>`;
+ P.forEach(p=>{
+  const auf=resAuf[p.id];
+  h+=`<tr class="person" data-n="${esc(p.id)}"><td>${p.n?esc(p.n):'<span class="muted">Ohne Namen</span>'}${resKl=='*'&&p.kl?` <span class="muted">${esc(p.kl)}</span>`:''}</td><td class="r muted">${p.v.length||''}</td>`+
+   `<td class="r">${p.v.length?zahlText(p.gew,u):''}</td><td class="r note">${p.note!=null?p.note.toFixed(2).replace(/0$/,'').replace('.',','):''}</td></tr>`;
+  if(auf)p.v.slice().reverse().forEach(r=>{const t=new Date(r.z*1000);
+   h+=`<tr class="versuch"><td colspan="4"><div class="vz"><span>${r.z?zwei(t.getUTCDate())+'.'+zwei(t.getUTCMonth()+1)+'. '+zwei(t.getUTCHours())+':'+zwei(t.getUTCMinutes()):''}</span>`+
+    `<b>${zahlText(zahl(r,u),u)}</b><button class="klein" data-a="name" data-k="${r.k}">Name</button><button class="klein weg" data-a="weg" data-k="${r.k}">Löschen</button></div></td></tr>`;});
+ });
+ setze($('resTab'),h);
+}
+function resZeigen(an){resOffen=an;blatt('res',an);if(an){resKl=null;resAuf={};zeichneRes();syncVerlauf(false);}}
+$('resZu').onclick=()=>resZeigen(false);
+$('resKlassen').onclick=()=>kleZeigen(true);
+$('eKlassen').onclick=()=>kleZeigen(true);
+$('eResultate').onclick=()=>resZeigen(true);
+$('resHolen').onclick=()=>syncVerlauf(true);
+$('resWeg').onclick=async()=>{
+ const l=resListe();if(!l.length){toast('Keine Resultate');return;}
+ const wer=resKl=='*'?'alle Klassen':resKl==''?'ohne Klasse':'Klasse '+resKl;
+ if(!await frage('Resultate löschen?',`${l.length} Resultate (${wer}) werden auf diesem Handy gelöscht. Vorher die Excel-Datei herunterladen!`))return;
+ const k=new Set(l.map(r=>r.k));RES=RES.filter(r=>!k.has(r.k));WEG=WEG.concat([...k]).slice(-5000);
+ merken('rtWeg',JSON.stringify(WEG));resSpeichern();resAuf={};zeichneRes();toast(`${k.size} Resultate gelöscht`);
+};
+$('eExcel').onclick=()=>{if(!RES.length){toast('Noch keine Resultate');return;}excelMachen(true);};
+$('vWeg').onclick=async()=>{
+ if(laeuft()){toast('Während einem Spiel nicht möglich');return;}
+ if(!await frage('Verlauf löschen?','Alle gespeicherten Spiele auf deinen eingeschalteten Pucks werden gelöscht. Die Resultate auf diesem Handy und die Rangliste bleiben.'))return;
+ await syncVerlauf(false);   // zuerst die neusten Spiele noch holen
+ try{await post('/api/verlauf-loeschen');toast('Verlauf wird gelöscht');}catch(x){zeig(x);}
+};
+$('resKl').onclick=e=>{const b=e.target.closest('button');if(!b)return;resKl=b.dataset.k;resAuf={};zeichneRes();};
+$('resUe').onclick=e=>{const b=e.target.closest('button');if(!b)return;resUe=b.dataset.u;zeichneRes();};
+function noteSetzen(f){NOTEN[resUe]=Object.assign(NOTEN[resUe]||{},f);merken('rtNoten',JSON.stringify(NOTEN));zeichneRes();}
+$('n6').oninput=e=>noteSetzen({n6:e.target.value.replace(',','.')});
+$('n4').oninput=e=>noteSetzen({n4:e.target.value.replace(',','.')});
+$('nRund').onclick=e=>{const b=e.target.closest('button');if(b)noteSetzen({r:+b.dataset.r});};
+$('nArt').onclick=e=>{const b=e.target.closest('button');if(b)noteSetzen({art:b.dataset.a});};
+$('resTab').onclick=async e=>{
+ const b=e.target.closest('button[data-a]');
+ if(b){
+  const r=RES.find(x=>x.k==b.dataset.k);if(!r)return;
+  if(b.dataset.a=='weg'){
+   if(!await frage('Versuch löschen?','Er zählt dann nicht mehr für die Note (auf den Pucks bleibt er im Verlauf).'))return;
+   RES=RES.filter(x=>x!==r);WEG.push(r.k);WEG=WEG.slice(-5000);merken('rtWeg',JSON.stringify(WEG));
+  }else{
+   const n=await frage('Name ändern','Wer hat diesen Versuch gemacht?',r.sp);if(n===null)return;
+   r.sp=n;r.kl=n?klasseVon(n):'';r.sp=vollerName(n,r.kl);
+  }
+  resSpeichern();zeichneRes();return;
+ }
+ const z=e.target.closest('tr.person');if(!z)return;resAuf[z.dataset.n]=!resAuf[z.dataset.n];zeichneRes();
+};
+
+// ---------- Excel-Datei (.xlsx, ohne Bibliothek: ein ZIP mit XML-Dateien) ----------
+const CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0;}return t;})();
+function crc32(d){let c=0xFFFFFFFF;for(let i=0;i<d.length;i++)c=CRC[(c^d[i])&255]^(c>>>8);return (c^0xFFFFFFFF)>>>0;}
+function zipDatei(dateien,typ){
+ const enc=new TextEncoder(),teile=[],zentral=[];let pos=0;
+ dateien.forEach(f=>{
+  const n=enc.encode(f[0]),d=enc.encode(f[1]),c=crc32(d),h=new DataView(new ArrayBuffer(30)),z=new DataView(new ArrayBuffer(46));
+  [[0,0x04034b50,4],[4,20],[6,0x800],[8,0],[10,0],[12,0x21],[14,c,4],[18,d.length,4],[22,d.length,4],[26,n.length],[28,0]].forEach(x=>x[2]?h.setUint32(x[0],x[1],true):h.setUint16(x[0],x[1],true));
+  [[0,0x02014b50,4],[4,20],[6,20],[8,0x800],[10,0],[12,0],[14,0x21],[16,c,4],[20,d.length,4],[24,d.length,4],[28,n.length],[30,0],[32,0],[34,0],[36,0],[38,0,4],[42,pos,4]].forEach(x=>x[2]?z.setUint32(x[0],x[1],true):z.setUint16(x[0],x[1],true));
+  teile.push(new Uint8Array(h.buffer),n,d);zentral.push(new Uint8Array(z.buffer),n);pos+=30+n.length+d.length;
+ });
+ const zl=zentral.reduce((a,x)=>a+x.length,0),e=new DataView(new ArrayBuffer(22));
+ e.setUint32(0,0x06054b50,true);e.setUint16(8,dateien.length,true);e.setUint16(10,dateien.length,true);e.setUint32(12,zl,true);e.setUint32(16,pos,true);
+ return new Blob([...teile,...zentral,new Uint8Array(e.buffer)],{type:typ});
+}
+const xe=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,'');
+function spalte(i){let s='';i++;while(i){const r=(i-1)%26;s=String.fromCharCode(65+r)+s;i=Math.floor((i-1)/26);}return s;}
+// blaetter: [{name, spalten:[[Titel, Breite]], zeilen:[[Wert, ...]], stil:[Stil je Spalte]}]
+// Stile: 0 normal, 1 Kopf, 2 Zahl 0.00, 3 ganze Zahl, 4 Note (fett, 0.00)
+function xlsx(blaetter){
+ const NS='xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"',R='xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
+ const zelle=(v,ref,s)=>v==null||v===''?'':typeof v=='number'&&isFinite(v)?`<c r="${ref}"${s?` s="${s}"`:''}><v>${v}</v></c>`:
+  `<c r="${ref}" t="inlineStr"${s==1?' s="1"':''}><is><t xml:space="preserve">${xe(v)}</t></is></c>`;
+ const dateien=[],namen=[];
+ blaetter.forEach(b=>{const n=b.name.replace(/[\[\]:*?\/\\]/g,' ').slice(0,31);let x=n,i=2;
+  while(namen.some(y=>y.toLowerCase()==x.toLowerCase()))x=n.slice(0,27)+' ('+(i++)+')';namen.push(x);});   // jedes Blatt braucht einen eigenen Namen
+ blaetter.forEach((b,bi)=>{
+  const n=b.spalten.length,letzte=Math.max(1,b.zeilen.length+1);
+  let x=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet ${NS}><sheetViews><sheetView workbookViewId="0"${bi?'':' tabSelected="1"'}><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>`;
+  x+='<cols>'+b.spalten.map((s,i)=>`<col min="${i+1}" max="${i+1}" width="${s[1]}" customWidth="1"/>`).join('')+'</cols><sheetData>';
+  x+='<row r="1">'+b.spalten.map((s,i)=>zelle(s[0],spalte(i)+1,1)).join('')+'</row>';
+  b.zeilen.forEach((z,ri)=>{x+=`<row r="${ri+2}">`+z.map((v,i)=>zelle(v,spalte(i)+(ri+2),(b.stil||[])[i]||0)).join('')+'</row>';});
+  x+=`</sheetData><autoFilter ref="A1:${spalte(n-1)}${letzte}"/><pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/></worksheet>`;
+  dateien.push([`xl/worksheets/sheet${bi+1}.xml`,x]);
+ });
+ const def=blaetter.map((b,i)=>`<definedName name="_xlnm._FilterDatabase" localSheetId="${i}" hidden="1">'${xe(namen[i]).replace(/'/g,"''")}'!$A$1:$${spalte(b.spalten.length-1)}$${Math.max(1,b.zeilen.length+1)}</definedName>`).join('');
+ dateien.push(['xl/workbook.xml',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook ${NS} ${R}><sheets>`+namen.map((n,i)=>`<sheet name="${xe(n)}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join('')+`</sheets><definedNames>${def}</definedNames></workbook>`]);
+ dateien.push(['xl/_rels/workbook.xml.rels','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+
+  namen.map((n,i)=>`<Relationship Id="rId${i+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i+1}.xml"/>`).join('')+
+  `<Relationship Id="rId${namen.length+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`]);
+ dateien.push(['xl/styles.xml',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet ${NS}><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>`+
+  '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFDCE6F5"/><bgColor indexed="64"/></patternFill></fill></fills>'+
+  '<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left/><right/><top/><bottom style="thin"><color rgb="FF8E96A6"/></bottom><diagonal/></border></borders>'+
+  '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="5"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'+
+  '<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"/><xf numFmtId="2" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'+
+  '<xf numFmtId="1" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="2" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/></cellXfs>'+
+  '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>']);
+ dateien.push(['_rels/.rels','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>']);
+ dateien.unshift(['[Content_Types].xml','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>'+
+  '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'+
+  namen.map((n,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')+'</Types>']);
+ return zipDatei(dateien,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+}
+// Datei herunterladen. iPhone (Bluefy): ueber "Teilen", dort geht ein Download oft nicht
+async function herunterladen(blob,name){
+ const datei=new File([blob],name,{type:blob.type});
+ if(/iPhone|iPad|iPod/.test(navigator.userAgent)&&navigator.canShare&&navigator.canShare({files:[datei]})){
+  try{await navigator.share({files:[datei],title:name});return;}catch(x){if(x.name=='AbortError')return;}
+ }
+ const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;
+ document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},4000);
+}
+function excelMachen(alle){
+ const altKl=resKl;if(alle)resKl='*';
+ try{excelBlaetter(alle);}finally{resKl=altKl;}
+}
+function excelBlaetter(alle){
+ const l=resListe(),ues=[];l.slice().sort((a,b)=>b.z-a.z).forEach(r=>{const u=uebung(r);if(u&&!ues.some(x=>x.k==u.k))ues.push(u);});
+ if(!ues.length){toast('Keine Resultate für diese Auswahl');return;}
+ const heute=new Date(),datum=`${zwei(heute.getDate())}.${zwei(heute.getMonth()+1)}.${heute.getFullYear()}`;
+ const stilE=u=>u.e=='s'?2:3,rund=(v,u)=>v==null?null:u.e=='s'?Math.round(v*100)/100:Math.round(v);
+ const blaetter=[];
+ // ein Blatt pro Uebung: jede Person mit Note (die gewaehlte zuerst)
+ ues.sort((a,b)=>(b.k==resUe)-(a.k==resUe)).forEach(u=>{
+  const c=NOTEN[u.k]||{},art=c.art=='letzte'?'Letzter':'Bester';
+  blaetter.push({name:u.n,spalten:[['Klasse',10],['Name',24],['Versuche',10],[`Bester (${u.e})`,13],[`Letzter (${u.e})`,13],['Note',8],['Gewertet',12]],
+   stil:[0,0,3,stilE(u),stilE(u),4,0],
+   zeilen:resPersonen(u).map(p=>[p.kl,p.n||'Ohne Namen',p.v.length,rund(p.beste,u),rund(p.letzte,u),p.note,p.v.length?art+' Versuch':'kein Versuch'])});
+ });
+ // alle Versuche
+ blaetter.push({name:'Alle Versuche',spalten:[['Datum',12],['Uhrzeit',9],['Klasse',10],['Name',24],['Übung',30],['Wert',10],['Einheit',9],['Note',8],
+  ['Treffer',9],['Fehler',8],['davon falsche Farbe',12],['Ø Zeit (ms)',11],['Beste (ms)',11],['Platz',7],['Spieler',8],['Pucks',8]],
+  stil:[0,0,0,0,0,2,0,4,3,3,3,3,3,3,3,3],
+  zeilen:l.slice().sort((a,b)=>a.z-b.z||(a.pl||0)-(b.pl||0)).filter(r=>uebung(r)).map(r=>{const u=uebung(r),v=zahl(r,u),t=new Date(r.z*1000),ue=r.m!=4;
+   return [r.z?`${zwei(t.getUTCDate())}.${zwei(t.getUTCMonth()+1)}.${t.getUTCFullYear()}`:'',r.z?`${zwei(t.getUTCHours())}:${zwei(t.getUTCMinutes())}`:'',r.kl||'',r.sp||'Ohne Namen',u.n,
+    v==null?'ungültig':rund(v,u),u.e,noteVon(u,v),ue?r.tr:null,ue?r.fe:null,ue&&r.fa!=null?r.fa:null,ue&&r.mi?r.mi:null,ue&&r.be?r.be:null,
+    (r.s||1)>1?r.pl:null,r.s||1,r.pu];})});
+ // wie die Noten berechnet sind
+ blaetter.push({name:'Notenskala',spalten:[['Übung',26],['Note 6 bei',12],['Note 4 bei',12],['Einheit',9],['Gerundet auf',13],['Gewertet',16]],stil:[0,2,2,0,2,0],
+  zeilen:ues.map(u=>{const c=NOTEN[u.k]||{};return [u.n,c.n6?parseFloat(c.n6):'',c.n4?parseFloat(c.n4):'',u.e,c.n6?(c.r||0.25):'',c.n6?(c.art=='letzte'?'Letzter Versuch':'Bester Versuch'):'keine Note eingestellt'];})
+   .concat([['Erstellt am '+datum,null,null,null,null,null]])});
+ const kl=alle||resKl=='*'?'Alle':resKl==''?'Ohne_Klasse':resKl;
+ herunterladen(xlsx(blaetter),`Resultate_${kl.replace(/[^\wäöüÄÖÜ-]+/g,'_')}_${heute.getFullYear()}-${zwei(heute.getMonth()+1)}-${zwei(heute.getDate())}.xlsx`);
+}
+$('resExcel').onclick=()=>excelMachen(false);
+
+// ---------- Einstellungen: Licht (nur fuer die eigene Gruppe) ----------
+const FX=[[1,'Leuchten'],[2,'Glühen'],[5,'Blinken'],[3,'Rundherum'],[4,'Regenbogen']];
+const FARBEN=['#ff0000','#ff7a00','#ffd000','#00ff40','#00ffd0','#0050ff','#a020ff','#ff00a0','#ffffff'];
+let L={fx:0,farbe:'#0050ff',hell:100,nurAuswahl:false},lichtNeu=null,lichtLaeuft=false;
+function lichtAlle(){return D?D.geraete.filter(waehlbar).map(x=>x[0]):[];}
+function lichtAuswahl(){const a=lichtAlle();return sel?sel.filter(m=>a.includes(m)):[];}
+function lichtZiele(){const s=lichtAuswahl();return L.nurAuswahl&&s.length?s:lichtAlle();}
+function zeichneLicht(){
+ const a=lichtAlle().length,s=lichtAuswahl().length;
+ setze($('lichtFuer'),s&&s<a?`<button class="chip ${L.nurAuswahl?'':'sel'}" data-z="0">Alle ${a} Pucks</button>`+
+  `<button class="chip ${L.nurAuswahl?'sel':''}" data-z="1">Nur ${s} ausgewählte</button>`:
+  `<span class="muted" style="font-size:14px">${!a?'Kein Puck erreichbar':a==1?'Für 1 Puck':`Für alle ${a} Pucks`}</span>`);
+ setze($('fxs'),FX.map(f=>`<button class="chip ${L.fx==f[0]?'sel':''}" data-fx="${f[0]}">${f[1]}</button>`).join(''));
+ setze($('farben'),FARBEN.map(c=>`<button class="farbe ${L.farbe==c?'sel':''}" data-c="${c}" style="background:${c}"></button>`).join(''));
+}
+function lichtSenden(fx){
+ const z=lichtZiele();if(!z.length){toast('Kein Puck erreichbar');return;}
+ if(laeuft()){toast('Während einem Spiel nicht möglich');return;}
+ lichtNeu=`/api/licht?fx=${fx===undefined?L.fx:fx}&farbe=${L.farbe.slice(1)}&tempo=1000&hell=${Math.round(L.hell*2.55)}&g=${z.join(',')}`;
+ if(!lichtLaeuft)lichtSchicken();
+}
+async function lichtSchicken(){
+ lichtLaeuft=true;
+ while(lichtNeu){const u=lichtNeu;lichtNeu=null;try{await post(u);}catch(x){zeig(x);}}
+ lichtLaeuft=false;
+}
+$('lichtFuer').onclick=e=>{const b=e.target.closest('.chip');if(!b)return;L.nurAuswahl=b.dataset.z=='1';zeichneLicht();if(L.fx)lichtSenden();};
+$('fxs').onclick=e=>{const b=e.target.closest('.chip');if(!b)return;L.fx=+b.dataset.fx;zeichneLicht();lichtSenden();};
+$('farben').onclick=e=>{const b=e.target.closest('.farbe');if(!b)return;L.farbe=b.dataset.c;if(!L.fx)L.fx=1;zeichneLicht();lichtSenden();};
+$('hell').oninput=e=>{L.hell=+e.target.value;if(L.fx)lichtSenden();};
+$('lichtNormal').onclick=()=>{L.fx=0;zeichneLicht();lichtSenden(255);};
+$('lichtAus').onclick=()=>{L.fx=0;zeichneLicht();lichtSenden(0);};
+
+// ---------- Einstellungen: Meine Pucks ----------
+function zeichneListe(){
+ setze($('gListe'),D.geraete.filter(meine).map(g=>{
+  const st=!g[5]?'offline':!g[6]?'spielt woanders':!g[4]?'<span class="fehler">Sensor-Fehler</span>':g[3]?'USB':'Akku '+akkuProz(g[2])+' %';
+  return `<div class="gz"><div><b>${esc(g[1])}${g[8]?' <span class="muted">(verbunden)</span>':''}</b><small>${g[10]?esc(D.nrPrefix+g[10]):g[0].slice(-5)} · ${st}</small></div>`+
+   `<button class="klein" data-a="blink" data-mac="${g[0]}">Blinken</button><button class="klein" data-a="name" data-mac="${g[0]}">Name</button>`+
+   (g[10]?`<button class="klein" data-a="nr" data-mac="${g[0]}">Nr.</button>`:'')+
+   (g[8]?'':`<button class="klein weg" data-a="weg" data-mac="${g[0]}">Weg</button>`)+'</div>';}).join(''));
+ $('gAufloesen').disabled=D.geraete.filter(meine).length<2;
+}
+$('gListe').onclick=async e=>{
+ const b=e.target.closest('button');if(!b)return;const mac=b.dataset.mac;
+ if(b.dataset.a=='blink'){blinken(mac);return;}
+ if(b.dataset.a=='nr'){nummerAendern(mac);return;}
+ if(b.dataset.a=='weg'){post('/api/freigeben?mac='+mac).then(()=>{toast(nameVon(mac)+' ist wieder frei');sel=sel.filter(m=>m!=mac);setTimeout(laden,600);}).catch(zeig);return;}
+ const n=await frage('Neuer Name','Höchstens 15 Zeichen',nameVon(mac));
+ if(n)post('/api/name?mac='+mac+'&name='+encodeURIComponent(kurz(n))).then(laden).catch(zeig);
+};
+$('gAufloesen').onclick=async()=>{
+ if(!await frage('Alle Pucks freigeben?','Die anderen Pucks gehören dann nicht mehr zu dir. Andere Lehrer können sie sammeln.'))return;
+ post('/api/freigeben?alle=1').then(()=>{toast('Pucks freigegeben');sel=[];setTimeout(laden,600);}).catch(zeig);
+};
+async function nummerAendern(mac){
+ const g=D.geraete.find(x=>x[0]==mac);if(!g)return;
+ $('dlgFeld').inputMode='numeric';
+ const n=await frage('Nummer',`Zahl von 1 bis 99 (3 = ${D.nrPrefix}3, so heisst der Puck beim Verbinden). Leer lassen = automatisch.`,String(g[10]));
+ $('dlgFeld').inputMode='';
+ if(n===null)return;
+ const nr=Number(n);
+ if(!Number.isInteger(nr)||nr<0||nr>99){toast('Bitte eine Zahl von 1 bis 99');return;}
+ if(nr==g[10]&&g[11])return;
+ const andere=nr?D.geraete.find(x=>x[0]!=mac&&x[10]==nr):null;
+ try{await post('/api/nummer?mac='+mac+'&nr='+nr);if(andere)toast(`${andere[1]} bekommt eine andere Nummer`);laden();}catch(x){zeig(x);}
+}
+
+// ---------- Einstellungen: Firmware-Update ueber Bluetooth ----------
+const fwLaeuft={};
+let upLaeuft=false,fwInternet=null;
+// Build-Nummer einer Firmware-Datei: die ersten 4 Byte von app_elf_sha256 (Byte 0xB0), wie Ota::build()
+function buildVon(d){return d.length>0xB4?Array.from(d.subarray(0xB0,0xB4)).map(x=>x.toString(16).padStart(2,'0')).join('').toUpperCase():'';}
+async function hochladen(daten){
+ if(upLaeuft)return;
+ if(laeuft()){toast('Während einem Spiel nicht möglich');return;}
+ if(daten[0]!=0xE9||daten[32]!=0x32||daten[33]!=0x54||daten[34]!=0xCD||daten[35]!=0xAB){toast('Falsche Datei: bitte Reaktionstester_V8.bin nehmen');return;}
+ if(DEMO){toast('Im Demo geht das nicht');return;}
+ upLaeuft=true;$('fwBalken').hidden=false;$('fwFort').style.width='0';$('fwLaden').disabled=true;$('fwInternet').disabled=true;
+ $('fwStatus').textContent='Wird übertragen. Puck nicht ausschalten, Seite offen lassen.';
+ try{
+  UP={best:0,zustand:0,fehler:''};
+  // Antwort ab V8: die aktuelle Paketgroesse (MTU). So gross duerfen die Stuecke sein (+5)
+  const mtu=parseInt(await post('/api/update-start?groesse='+daten.length))||D.mtu||23;
+  const stueck=Math.max(18,Math.min(242,mtu-5));
+  let pos=0,nr=0;
+  while(pos<daten.length){
+   if(UP.zustand==2)throw new Error(umlaute(UP.fehler));
+   if(!BT.ok)throw new Error('Verbindung getrennt');
+   if(pos-UP.best>8192){await warten(15);continue;}   // hoechstens 8 KB voraus (Puffer im Puck)
+   const n=Math.min(stueck,daten.length-pos),b=new Uint8Array(n+2);
+   b[0]=nr&255;b[1]=(nr>>8)&255;b.set(daten.subarray(pos,pos+n),2);
+   await schreiben(BT.dat,b,true);pos+=n;nr=(nr+1)&0xFFFF;
+   $('fwFort').style.width=(UP.best/daten.length*100)+'%';
+  }
+  const t0=Date.now();
+  while(UP.zustand==0&&Date.now()-t0<30000){$('fwFort').style.width=(UP.best/daten.length*100)+'%';await warten(100);}
+  if(UP.zustand!=1)throw new Error(umlaute(UP.fehler)||'Keine Bestätigung vom Puck');
+  $('fwFort').style.width='100%';
+  $('fwStatus').textContent='Fertig. Der Puck startet neu und verbindet sich gleich wieder. Danach „Alle anderen aktualisieren“.';
+ }catch(x){$('fwStatus').innerHTML='<span class="fehler">'+esc(x.message)+'</span>';UP=null;}
+ upLaeuft=false;$('fwLaden').disabled=!$('fwDatei').files[0];$('fwInternet').disabled=false;
+ setTimeout(()=>{UP=null;},20000);
+}
+$('fwDatei').onchange=()=>{
+ const f=$('fwDatei').files[0];
+ $('fwName').textContent=f?f.name+' ('+Math.round(f.size/1024)+' KB)':'Oder eine Datei wählen ...';
+ $('fwLaden').disabled=!f;
+};
+$('fwLaden').onclick=async()=>{const f=$('fwDatei').files[0];if(f)hochladen(new Uint8Array(await f.arrayBuffer()));};
+// Die neueste Firmware liegt neben dieser Seite (firmware/version.json und die .bin-Datei)
+async function internetPruefen(){
+ try{const r=await fetch('firmware/version.json',{cache:'no-store'});if(r.ok)fwInternet=await r.json();}catch(e){}
+ if(einstOffen&&D)zeichneUpdate();
+}
+$('fwInternet').onclick=async()=>{
+ if(!fwInternet)return;
+ $('fwStatus').textContent='Lade die Firmware ...';
+ try{const r=await fetch('firmware/'+fwInternet.datei,{cache:'no-store'});if(!r.ok)throw new Error('Datei nicht gefunden');
+  const d=new Uint8Array(await r.arrayBuffer());hochladen(d);}catch(x){$('fwStatus').innerHTML='<span class="fehler">'+esc(x.message)+'</span>';}
+};
+$('fwAlle').onclick=async()=>{
+ try{const n=await post('/api/update-alle');
+  D.geraete.forEach(g=>{if(!g[8]&&g[5]&&g[9]!=D.build&&g[9]!='00000000'&&g[12]!=2)fwLaeuft[g[0]]=Date.now();});
+  toast(`${n} Puck(s) werden nacheinander aktualisiert, je ca. 1 min`);zeichneUpdate();
+ }catch(x){zeig(x);}
+};
+function zeichneUpdate(){
+ $('fwIch').textContent=`${nameVon(D.ich)}: Firmware ${D.v}, Build ${D.build.slice(0,6)}`;
+ const neu=fwInternet&&fwInternet.build&&fwInternet.build!=D.build;
+ $('fwNeu').hidden=!neu;$('fwInternet').hidden=!neu;
+ if(neu)$('fwNeu').innerHTML=`Neu im Internet: <b>${esc(fwInternet.v)}</b> (Build ${esc(fwInternet.build.slice(0,6))})`;
+ let alt=0;
+ setze($('fwListe'),D.geraete.filter(g=>!g[8]&&g[12]!=2).map(g=>{
+  const mac=g[0],b=g[9],w=(D.upd||[]).indexOf(mac);let st;
+  if(b==D.build){delete fwLaeuft[mac];st='<span class="ok">aktuell</span>';}
+  else if(w==0)st='wird aktualisiert ...';
+  else if(w>0)st='wartet ('+w+'. in der Reihe)';
+  else if(fwLaeuft[mac]&&Date.now()-fwLaeuft[mac]<8*60000)st='wird aktualisiert ...';
+  else if(!g[5])st='<span class="muted">offline</span>';
+  else if(b=='00000000')st='<span class="fehler">zu alt, einmal per USB aufspielen</span>';
+  else{st=`<span class="fehler">andere Version (${b.slice(0,6)})</span>`;alt++;}
+  return `<div class="gz"><div><b>${esc(g[1])}</b></div><small>${st}</small></div>`;}).join(''));
+ $('fwAlle').disabled=!alt||(D.upd&&D.upd.length>0);
+}
+
+// ---------- Einstellungen: Rest ----------
+function einstZeigen(an){einstOffen=an;blatt('einst',an);if(an&&D){zeichneEinst();internetPruefen();}}
+$('zahnrad').onclick=()=>einstZeigen(true);
+$('einstZu').onclick=()=>einstZeigen(false);
+function tonZeichnen(){$('tonKnopf').classList.toggle('an',tonAn);}
+$('tonKnopf').onclick=()=>{tonAn=!tonAn;merken('rtTon',tonAn?'1':'0');tonZeichnen();if(tonAn)T.gut();};
+function zeichneEinst(){
+ zeichneLicht();zeichneListe();zeichneUpdate();
+ $('fuss').textContent=`${nameVon(D.ich)} · ${D.name} · ${D.v} Schule${DEMO?' · Demo':''}`;
+ $('trennen').textContent=DEMO?'Demo beenden':'Anderen Puck verbinden';
+}
+
+// ---------- Alles zeichnen, Daten holen ----------
+function zeichne(){
+ if(!D)return;
+ zeichnePucks();zeichneSpiele();zeichneKnopf();zeichneArena();
+ if(samOffen)zeichneSam();
+ if(einstOffen)zeichneEinst();
+ if(rangOffen)zeichneRang();
+ if(bauOffen)zeichneBau();
+}
+let listeZeit=0;
+async function laden(){
+ if(!BT.ok&&!DEMO)return;
+ try{
+  // die Rangliste nur ab und zu (sie ist gross, Bluetooth ist langsamer als WLAN)
+  const mitListe=!laeuft()&&(rangOffen||Date.now()-listeZeit>15000)?1:0;
+  const r=await anfrage('GET','/api/zustand?t='+Math.round(Date.now()/1000-new Date().getTimezoneOffset()*60)+'&l='+mitListe,4000);
+  const neu=JSON.parse(text(r)),alt=D;
+  if(neu.liste)listeZeit=Date.now();else neu.liste=alt?alt.liste:[];
+  D=neu;empf=performance.now();$('dot').classList.add('on');$('offline').hidden=true;
+  sitzungMerken();
+  if(!cfg){
+   // zuerst die Einstellung von diesem Handy, sonst die vom Puck (zuletzt gespielt)
+   const e=D.einst||{},alt=jsonGemerkt('rtCfg',null);
+   cfg=alt&&alt.m?alt:{u:e.u||1,m:e.m==4?4:1,a:e.a||0,e:e.e||0,z:e.ziel||20,l:e.l||0,d:e.d||0,s:e.s||1,p:e.p==null?150:e.p,q:e.q==null?450:e.q,
+    sp:(e.sp&&e.sp.length?e.sp:[gemerkt('rtName')||'']).slice()};
+   if(!Array.isArray(cfg.sp))cfg.sp=[String(cfg.sp||'')];
+   while(cfg.sp.length<4)cfg.sp.push('');
+   if(!uebungVon(cfg.u))cfg.u=cfg.m==4?8:1;
+   pruefe(cfg);tonZeichnen();}
+  if(!sel)sel=D.auswahl.slice();
+  sel=sel.filter(m=>{const g=geraet(m);return g&&waehlbar(g);});
+  if(alt){if((D.spiel.z==1||D.spiel.z==2)&&alt.spiel.z!=1&&alt.spiel.z!=2)arenaZu=false;
+   ereignisse(alt.spiel,D.spiel);
+   if(samOffen){const vor=alt.geraete.filter(meine).length,nach=D.geraete.filter(meine).length;if(nach>vor){T.gut();brumm(60);}}}
+  else if(laeuft())arenaZu=false;
+  zeichne();
+ }catch(e){
+  if(BT.ok||DEMO){$('dot').classList.remove('on');
+   $('offline').textContent=D&&D.upd&&D.upd.length?'Update läuft, gleich wieder da ...':'Der Puck antwortet nicht';$('offline').hidden=false;}
+ }
+}
+async function schleife(){
+ if(lichtLaeuft||upLaeuft){setTimeout(schleife,200);return;}
+ await laden();
+ setTimeout(schleife,laeuft()?200:samOffen?500:1000);
+}
+setInterval(()=>{if(!laeuft()&&!upLaeuft)syncVerlauf(false);},30000);
+
+// ---------- Demo: ohne Puck ausprobieren (alles nur gespielt) ----------
+let DM=null;
+function demoStart(){
+ DEMO=true;verbZeigen(false);
+ const mac=i=>'24:58:7C:A1:0'+i+':'+(16+i*7).toString(16).toUpperCase();
+ DM={t0:Date.now(),sammelnBis:0,lfd:0,verlauf:[],liste:[],spiel:null,einst:{u:1,m:1,a:0,e:0,s:1,ziel:20,l:0,d:0,p:150,q:450,sp:['']},
+  pucks:[[mac(1),'Reaktion-1',3950,0,1,1,1,-40,1,'4F2A9C11',1,0,1],[mac(2),'Reaktion-2',3880,0,1,1,1,-48,0,'4F2A9C11',2,0,1],
+   [mac(3),'Reaktion-3',4010,0,1,1,1,-55,0,'4F2A9C11',3,0,0],[mac(4),'Reaktion-4',3720,0,1,1,1,-61,0,'4F2A9C11',4,0,0],
+   [mac(5),'Reaktion-5',3810,0,1,1,1,-70,0,'4F2A9C11',5,0,2],[mac(6),'Reaktion-6',3790,0,1,1,1,-72,0,'4F2A9C11',6,0,2]]};
+ DM.gruppe=(parseInt(DM.pucks[0][0].replace(/:/g,'').slice(4),16)>>>0).toString(16).toUpperCase().padStart(8,'0');
+ DM.sitzung=(((Math.random()*4294967295)|1)>>>0).toString(16).toUpperCase().padStart(8,'0');
+ laden().then(()=>syncBald(500));
+}
+const PUCK_F=[0x00FF00,0x0050FF,0xFFB000,0xFF00A0];
+// Im Voraus ausgedacht: pro Spieler die Zeitpunkte der Treffer (ms ab "Los") und ihre Reaktionszeiten
+function demoPlan(c,nPucks){
+ const pause=(c.p+c.q)/2,basis=260+Math.random()*180;
+ return Array.from({length:c.s},()=>{let t=400;const l=[];
+  for(let i=0;i<200&&t<c.z*1000+5000;i++){const ms=Math.round(basis*(c.a==1?1.6:1)+(Math.random()-.4)*170);t+=ms;l.push([t,ms]);t+=pause+(c.a==1?0:60);}
+  return l;});
+}
+function demoSpiel(){
+ const s=DM.spiel,e=DM.einst;
+ const leer={z:0,m:e.m,a:e.a,e:e.e,s:e.s,ziel:e.ziel,l:e.l,d:e.d,cd:0,t:0,runde:0,tr:0,vp:0,fa:0,best:0,last:0,wert:0,rek:0,neu:0,sw:0,sieg:-1,
+  km:kennM(Object.assign({},e,{z:e.ziel})),kp:e.m==4?0:e.ziel,kv:variante(e),u:e.u,sp:e.sp,tn:[],pl:[]};
+ if(!s)return leer;
+ const t=Date.now()-s.start,o=Object.assign(leer,{t,sp:s.sp,tn:s.tn.map(x=>x.slice()),pl:s.sp.map(()=>[0,0,0,0,0,0,0])});
+ if(s.m==4){o.z=t<s.dauer+1500?2:3;o.sw=t>1500?1:0;o.t=Math.max(0,Math.min(t,s.dauer+1500)-1500);if(o.z==3)o.wert=s.dauer;
+  o.tn.forEach((x,i)=>x[6]=o.z==2?(o.sw?(i==o.tn.length-1?0x00FF00:-1):(i==0?0xFFFFFF:-1)):-1);}
+ else if(t<2100){o.z=1;o.cd=3-Math.floor(t/700);}
+ else{
+  const tt=t-2100,n=s.tn.length;o.z=2;o.t=tt;
+  // Ende: nach Zeit, sonst wenn (der erste) genug Treffer hat
+  const ende=s.e==1?s.ziel*1000:Math.min(...s.plan.map(l=>(l[s.ziel-1]||[1e9])[0]));
+  const jetzt=Math.min(tt,ende);
+  s.plan.forEach((l,k)=>{const h=l.filter(x=>x[0]<=jetzt),p=o.pl[k];
+   p[0]=h.length;p[3]=h.length?Math.round(h.reduce((a,x)=>a+x[1],0)/h.length):0;p[4]=h.length?Math.min(...h.map(x=>x[1])):0;
+   if(tt<ende){let i=s.a==1?-1:s.a==2?h.length%n:s.a==3?(h.length%2?1+(Math.floor(h.length/2)%(n-1)):0):(h.length*3+k)%n;
+    if(s.a==1)o.tn.forEach(x=>x[6]=PUCK_F[0]);
+    else{for(let j=0;j<n&&o.tn[i][6]>=0;j++)i=(i+1)%n;o.tn[i][6]=s.a==3&&i==0?0xFFFFFF:PUCK_F[k];}}
+   if(k==0){o.last=h.length?h[h.length-1][1]:0;o.best=p[4];}
+  });
+  o.tr=o.pl[0][0];o.runde=o.tr;
+  if(tt>=ende){
+   o.z=3;o.tn.forEach(x=>x[6]=-1);
+   o.pl.forEach(p=>p[5]=s.e==1?p[0]:p[3]);
+   if(s.s>1){const ord=o.pl.map((p,k)=>k).sort((a,b)=>o.pl[b][0]-o.pl[a][0]||o.pl[a][3]-o.pl[b][3]);ord.forEach((k,i)=>o.pl[k][6]=i+1);o.sieg=ord[0];o.wert=o.pl[ord[0]][5];}
+   else o.wert=o.pl[0][5];
+   o.erg=s.plan[0].filter(x=>x[0]<=ende).map((x,i)=>[i%n,1,x[1],0]);
+  }
+ }
+ if(o.z==3&&!s.fertig){s.fertig=true;demoVerlauf(s,o);}
+ if(o.z==3)Object.assign(o,{neu:s.neu||0,rek:s.rek||0});
+ return o;
+}
+function demoVerlauf(s,o){
+ const km=o.km,kp=o.kp,kv=o.kv,sid=(Math.random()*65535)>>>0;
+ o.pl.forEach((p,k)=>{
+  const w=s.m==4?o.wert:p[5];if(!w)return;
+  const b=new Uint8Array(64),d=new DataView(b.buffer),n=new TextEncoder().encode(kurz(s.sp[k]||'Gast'));
+  d.setUint32(0,++DM.lfd,true);d.setUint32(4,(Math.random()*4294967295)>>>0,true);d.setUint32(8,Math.round(Date.now()/1000-new Date().getTimezoneOffset()*60),true);
+  d.setUint32(12,w,true);b.set(n,16);d.setUint16(32,kp,true);d.setUint16(34,s.m==4?1:p[0],true);d.setUint16(36,p[1]+p[2],true);d.setUint16(38,p[4],true);d.setUint16(40,sid,true);
+  b[42]=km;b[43]=kv;b[44]=s.tn.length;b[45]=s.s>1?p[6]:0;d.setUint32(48,parseInt(DM.gruppe,16),true);d.setUint32(52,parseInt(DM.sitzung,16),true);
+  d.setUint16(56,s.u||0,true);b[58]=s.s;b[59]=p[2];d.setUint16(60,p[3],true);b[62]=0xA6;
+  let q=0;for(let i=0;i<63;i++)q=(q*31+b[i])&255;b[63]=q;DM.verlauf.push(b);
+ });
+ if(s.s==1&&o.wert){
+  const alt=DM.liste.filter(x=>x[1]==km&&x[2]==kp&&x[7]==kv).map(x=>x[3]);
+  s.rek=alt.length?(km==3?Math.max(...alt):Math.min(...alt)):0;s.neu=!alt.length||(km==3?o.wert>s.rek:o.wert<s.rek)?1:0;
+  DM.liste.push([kurz(s.sp[0]||'Gast'),km,kp,o.wert,o.pl[0][0],0,s.tn.length,kv,DM.lfd.toString(16)]);
+ }
+}
+function demoAnfrage(url){
+ const q=new URLSearchParams(url.split('?')[1]||''),pfad=url.split('?')[0],ok=t=>({status:200,body:new TextEncoder().encode(t||'ok')});
+ const fehler=(c,t)=>({status:c,body:new TextEncoder().encode(t)});
+ return warten(40+Math.random()*60).then(()=>{
+  if(pfad=='/api/zustand'){
+   const rest=Math.max(0,DM.sammelnBis-Date.now());
+   const s=demoSpiel();if(DM.spiel&&s.z==3&&Date.now()-DM.spiel.start>s.t+60000)DM.spiel=null;
+   const j={v:'V8.0',ich:DM.pucks[0][0],name:'Reaktion-1',build:'4F2A9C11',nrPrefix:'Reaktion-',gruppe:DM.gruppe,sammeln:rest,mtu:247,funk:[0,0],upd:[],
+    sitzung:DM.sitzung,vlfd:DM.lfd,geraete:DM.pucks,spiel:s,einst:DM.einst,auswahl:DM.pucks.filter(g=>g[12]==1).map(g=>g[0])};
+   if(q.get('l')=='1')j.liste=DM.liste;
+   return ok(JSON.stringify(j));
+  }
+  if(pfad=='/api/start'){
+   if(DM.spiel&&demoSpiel().z!=3)return fehler(409,'Es laeuft schon ein Spiel');
+   const g=(q.get('g')||'').split(',').filter(x=>x),m=+q.get('m')==4?4:1;
+   if(!g.length)return fehler(400,'Keine Pucks ausgewaehlt');
+   const c=pruefe({m,a:+q.get('a')||0,e:+q.get('e')||0,z:+q.get('z')||20,l:+q.get('l')||0,d:+q.get('d')||0,s:Math.max(1,Math.min(4,+q.get('s')||1)),
+    p:+(q.get('p')||150),q:+(q.get('q')||450)});
+   if(m==4)c.s=1;
+   if(m==1&&c.s>g.length)return fehler(409,`${c.s} Spieler brauchen mindestens ${c.s} Pucks`);
+   const sp=(q.get('sp')||'').split('|').slice(0,c.s);while(sp.length<c.s)sp.push('');
+   DM.einst={u:+q.get('u')||0,m,a:c.a,e:c.e,s:c.s,ziel:c.z,l:c.l,d:c.d,p:c.p,q:c.q,sp};
+   const tn=g.map(mac=>{const p=DM.pucks.find(x=>x[0]==mac);return [p?p[1]:mac,mac,0,0,0,0,-1];});
+   DM.spiel={m,a:c.a,e:c.e,s:c.s,ziel:c.z,u:DM.einst.u,sp,tn,start:Date.now(),dauer:Math.round(9000+Math.random()*9000),plan:demoPlan(c,tn.length)};
+   return ok();
+  }
+  if(pfad=='/api/stopp'){DM.spiel=null;return ok();}
+  if(pfad=='/api/sammeln'){
+   DM.sammelnBis=q.get('an')=='0'?0:Date.now()+90000;
+   if(DM.sammelnBis){const frei=DM.pucks.filter(g=>g[12]==0);frei.forEach((g,i)=>setTimeout(()=>{if(DM.sammelnBis>Date.now())g[12]=1;},2500+i*2500));}
+   return ok();
+  }
+  if(pfad=='/api/freigeben'){DM.pucks.forEach(g=>{if(!g[8]&&g[12]==1&&(q.get('alle')||g[0]==q.get('mac')))g[12]=0;});return ok();}
+  if(pfad=='/api/verlauf'){
+   const ab=+q.get('ab'),max=+q.get('max')||50,l=DM.verlauf.filter(b=>new DataView(b.buffer).getUint32(0,true)>ab).slice(0,max);
+   const b=new Uint8Array(l.length*64);l.forEach((x,i)=>b.set(x,i*64));return {status:200,body:b};
+  }
+  if(pfad=='/api/verlauf-loeschen'){DM.verlauf=[];return ok();}
+  if(pfad=='/api/name'){const g=DM.pucks.find(x=>x[0]==q.get('mac'));if(g)g[1]=q.get('name');return ok();}
+  if(pfad=='/api/update-start'||pfad=='/api/update-alle')return fehler(409,'Im Demo nicht moeglich');
+  if(pfad=='/api/rang-loeschen'){DM.liste=DM.liste.filter(x=>x[8]!=q.get('id'));return ok();}
+  if(pfad=='/api/liste-loeschen'){DM.liste=[];return ok();}
+  return ok();
+ });
+}
+
+// ---------- Start ----------
+if('serviceWorker' in navigator&&location.protocol=='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+automatisch();schleife();animieren();
+</script></body></html>
